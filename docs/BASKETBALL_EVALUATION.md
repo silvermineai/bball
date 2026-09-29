@@ -55,7 +55,7 @@ PYTHONPATH=ncaa_scraper .venv/bin/python -m ncaa_scraper.basketball_evaluation
 .venv/bin/python scripts/publish-evaluation.py
 ```
 
-The standalone publisher runs basketball tests, regenerates the experiment, tests/builds the frontend, checks/tests the Worker, dry-runs deployment, archives the evidence and deploys. The main basketball publisher also regenerates and archives the experiment. The serialized daily publication workflow in [`.github/workflows/refresh-research.yml`](../.github/workflows/refresh-research.yml) invokes the same publisher after its required repository secrets are configured.
+The standalone publisher runs basketball tests, regenerates the experiment, tests/builds the frontend, checks/tests the Worker, dry-runs deployment, archives the evidence and deploys. The main basketball publisher also regenerates and archives the experiment. The former serialized daily publication workflow is retained in [`.github/workflows-disabled/refresh-research.yml`](../.github/workflows-disabled/refresh-research.yml) for auditability, but is currently disabled; the same publisher can be run locally after its required repository secrets are configured.
 
 ## Verification
 
