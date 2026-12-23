@@ -201,3 +201,15 @@ frontend/.tanstack/
 .wrangler/
 worker/.wrangler/
 .ipynb_checkpoints/
+
+# Hoops app data (rebuild with: python -m hoops)
+data/hoops.sqlite3*
+data/hoops.tmp*
+data/picks.sqlite3*
+mobile/.expo/
+mobile/ios/
+mobile/android/
+web/.next/
+web/next-env.d.ts
+!web/lib/
+!mobile/lib/

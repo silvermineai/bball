@@ -56,18 +56,6 @@ function GameDetailPage() {
     () => playerStatColumns(playerStats),
     [playerStats],
   );
-  const actionColumns = useMemo<ColumnDef<PlayByPlayAction>[]>(
-    () => [
-      { accessorKey: "period", header: "P" },
-      { accessorKey: "clock", header: "Clock" },
-      { accessorKey: "teamName", header: "Team" },
-      { accessorKey: "playerName", header: "Player" },
-      { accessorKey: "description", header: "Action" },
-      { accessorKey: "awayScore", header: "Away" },
-      { accessorKey: "homeScore", header: "Home" },
-    ],
-    [],
-  );
 
   return (
     <div className="space-y-5">
@@ -81,10 +69,9 @@ function GameDetailPage() {
           <div className="text-4xl font-semibold">{game?.awayScore ?? "-"}-{game?.homeScore ?? "-"}</div>
         </div>
       </section>
-      <section className="grid gap-4 md:grid-cols-3">
+      <section className="grid gap-4 md:grid-cols-2">
         <MetricCard label="Shots" value={shots.length} />
         <MetricCard label="Player Rows" value={playerStats.length} />
-        <MetricCard label="Actions" value={actions.length} />
       </section>
       <section className="grid gap-5 xl:grid-cols-[0.9fr_1.1fr]">
         <div className="space-y-5">
@@ -157,7 +144,7 @@ function GameDetailPage() {
               <div className="text-xs font-semibold uppercase tracking-[0.16em] text-court">{game?.sportId ?? "Sport"}</div>
               <h2 className="mt-1 text-lg font-semibold">Game Events</h2>
               <p className="mt-2 text-sm leading-6 text-graphite">
-                This sport is shown through the box score and play-by-play tables. Court shot charts are only rendered for basketball games.
+                This sport is shown through the box score. Court shot charts are only rendered for basketball games.
               </p>
             </section>
           )}
@@ -166,10 +153,6 @@ function GameDetailPage() {
           <h2 className="mb-3 text-lg font-semibold">Player Box</h2>
           <SortableTable data={playerStats} columns={statColumns} />
         </div>
-      </section>
-      <section>
-        <h2 className="mb-3 text-lg font-semibold">Play By Play</h2>
-        <SortableTable data={actions} columns={actionColumns} />
       </section>
     </div>
   );

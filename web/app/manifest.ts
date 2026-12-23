@@ -1,0 +1,4 @@
+import type { MetadataRoute } from "next";
+export default function manifest(): MetadataRoute.Manifest {
+  return { name: "Silvermine Hoops", short_name: "Hoops", start_url: "/", display: "standalone", background_color: "#eaeef7", theme_color: "#3a2ed0", icons: [{ src: "/icon.svg", sizes: "any", type: "image/svg+xml" }] };
+}

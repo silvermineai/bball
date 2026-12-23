@@ -581,24 +581,6 @@ def main():
                 }
             )
         )
-    (OUT / "pbp-catalog.json").write_text(
-        dumps(
-            {
-                "schema_version": 1,
-                "default_season": data["season"],
-                "seasons": [
-                    {
-                        "season": index["season"],
-                        "generated_at": index["generated_at"],
-                        "source": index["source"],
-                        "coverage": index["coverage"],
-                        "games": index["pbp_games"],
-                    }
-                    for index in indexes
-                ],
-            }
-        )
-    )
     if args.sql:
         if len(seasons) > 1:
             export_all(conn, seasons, ROOT / ".local/shooting-sql")

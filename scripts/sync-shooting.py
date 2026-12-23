@@ -21,12 +21,6 @@ if catalog_path.exists():
 else:
     catalog = json.loads((ROOT / "frontend/public/data/basketball/shooting.json").read_text())
     catalogs = [catalog]
-pbp_catalog_path = ROOT / "frontend/public/data/basketball/pbp-catalog.json"
-pbp_catalogs = (
-    json.loads(pbp_catalog_path.read_text())["seasons"]
-    if pbp_catalog_path.exists()
-    else catalogs
-)
 files = sorted((ROOT / ".local/shooting-sql").glob("shots-*.sql"))
 if not files:
     raise SystemExit("Generate the shooting SQL before syncing")
@@ -102,41 +96,6 @@ def run_remote_d1(args):
         raise subprocess.CalledProcessError(result.returncode, command)
 
 
-for season_catalog in pbp_catalogs:
-    season = season_catalog["season"]
-    receipt = season_catalog["source"]
-    source = ROOT / f".local/basketball/play_by_play_{season}.parquet"
-    digest = hashlib.sha256(source.read_bytes()).hexdigest()
-    if digest != receipt["sha256"]:
-        raise SystemExit(f"Source receipt mismatch for {season}; refusing archive upload")
-    key = f"bball-research/basketball/pbp/{season}/{digest}"
-    run(
-        [
-            "r2",
-            "object",
-            "put",
-            key + ".parquet",
-            "--file",
-            str(source),
-            "--content-type",
-            "application/vnd.apache.parquet",
-            "--remote",
-        ]
-    )
-    run(
-        [
-            "r2",
-            "object",
-            "put",
-            key + ".receipt.json",
-            "--file",
-            str(source) + ".receipt.json",
-            "--content-type",
-            "application/json",
-            "--remote",
-        ]
-    )
-    print(f"Attributed {season} PBP source and receipt archived in R2", flush=True)
 if "seasons" in manifest:
     if sorted(manifest["seasons"]) != sorted(c["season"] for c in catalogs):
         raise SystemExit("SQL and public shooting season sets differ; rebuild shooting first")

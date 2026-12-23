@@ -20,4 +20,10 @@ dependencies = [
     "scrapling[fetchers]>=0.4.8",
     "sqlalchemy>=2.0.0",
     "streamlit>=1.45.1",
+    "scikit-learn>=1.10.0",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
 ]

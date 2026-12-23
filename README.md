@@ -1,4 +1,60 @@
-# Silvermine Basketball Data Desk
+# Hoops
+
+Men's college basketball picks, matchups and scouting for coaches and fans. It runs on one Mac and is reachable only over Tailscale. A phone app uses the same data.
+
+- **Games**: every game on the schedule with a predicted score, a win chance and the DraftKings line. Pick winners, build a streak and see how you do against the model.
+- **Matchup**: where each team has the edge, who to guard, projected player lines and a clock that moves the win chance.
+- **Next shot**: where each player is likely to shoot from next, given the shot clock, score and last shot.
+- **Lineup lab**: which five to put on the floor, with an estimate for groups that have never played together.
+- **Vs Vegas**: how the model has done against the closing line, week by week.
+
+There are no play-by-play pages, and no play-by-play is stored in the app. The database holds summaries only: teams, games, player-game lines and lineup estimates, about 7 MB in all.
+
+## Run it
+
+```bash
+uv sync
+scripts/install-mac.sh             # build, start at login, refresh every 3 hours, serve on Tailscale
+scripts/hoops-url.sh               # print the private address
+scripts/mobile.sh                  # phone app: scan the code with Expo Go (phone must be on Tailscale)
+scripts/install-mac.sh uninstall   # stop everything above
+```
+
+For development: `python -m hoops refresh` updates the data, `cd web && npm run dev` runs the site.
+
+| Folder | What is in it |
+|---|---|
+| `hoops/` | Python: downloads, models, and the build of `data/hoops.sqlite3` |
+| `shared/` | TypeScript used by both apps, including the next-shot and lineup maths |
+| `web/` | Next.js site |
+| `mobile/` | Expo app for iPhone and Android |
+
+## How good are the predictions?
+
+Settings were chosen on seasons 2021 to 2025. The 2025–26 season and this season were kept aside for testing, and every prediction uses only games played before it. Measured December 22, 2026, on games that had a line:
+
+| Test | Model | Vegas |
+|---|---:|---:|
+| 2025–26 average miss, points (4,759 games) | 8.96 | **8.86** |
+| 2026–27 so far (2,142 games) | 9.77 | **9.37** |
+| 2025–26 winners picked | **71.0%** | 70.8% |
+| 2026–27 winners picked | **75.0%** | 74.9% |
+| Picks against the spread, 2025–26 and 2026–27 | 51.2% and 48.8% | 52.4% needed to break even |
+
+Vegas is still a little closer, and the model is not a way to beat the spread. The previous model missed by 10.39 points on all 2025–26 games; this one misses by 9.11.
+
+- **Next shot**: names the right spot, out of eight, 33% of the time. Always guessing the most common spot gets 27%.
+- **Lineups**: fit on games through December 4, then checked on later games. Groups the model preferred did about 2.6 points per 100 possessions better (range 0.9 to 4.4). Trust the order more than the exact number.
+
+Data comes from [SportsDataverse](https://github.com/sportsdataverse) releases (CC BY 4.0), including DraftKings lines.
+
+GitHub Actions is turned off for this repository. Nothing here deploys to Cloudflare.
+
+---
+
+# Older site: Silvermine Basketball Data Desk
+
+Everything below describes the earlier publication in `frontend/` and `worker/`. The Hoops app does not use it.
 
 College sports statistics, scouting and recruiting research from Silvermine.
 
@@ -46,7 +102,6 @@ See [football architecture, source policy, model design, refresh workflow and re
 | Schedule clocks | `/api/basketball/research/schedule-times?season=2027&meta=1` | Exact-ID ESPN scoreboard observations showing which upcoming tips are source-confirmed versus date-only/TBD |
 | Market archive | `/research/markets/?sport=basketball` | Inspect retained basketball and football lines with provider, bookmaker, capture time and the evidence gates used for model comparisons |
 | Shooting lab | `/basketball/shooting/` | 1.45 million recorded attempts across 2024–25 and 2025–26, player/program shot maps and box-score reconciliation |
-| Play-by-play archive | `/basketball/pbp/` | Search 15.8 million indexed events across eight published seasons and jump to the publisher game page for the complete event log |
 | Player statistics | `/basketball/players/` | 9,990 player/team entries, shareable ranking filters, workload filters and D1 game logs |
 | Player source profiles | `/basketball/player/?id=…` | ESPN-derived identity, position, size, experience and status context across 24 seasons, with publisher season/game rows and release receipts |
 | ESPN prospect dossiers | `/basketball/recruiting/prospect/?season=…&id=…` | Exact-ID source-attributed recruiting rank, grade, position ranks, commitment, school and hometown context |

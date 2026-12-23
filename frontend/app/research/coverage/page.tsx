@@ -145,16 +145,6 @@ export default function Page() {
     seasons: { season: number; source_rows: number; identified_rows: number }[];
     sources: { url: string }[][];
   };
-  const pbp = JSON.parse(
-    fs.readFileSync(path.join(dataDir, "pbp-catalog.json"), "utf8"),
-  ) as {
-    seasons: {
-      season: number;
-      generated_at: string;
-      source: { url: string };
-      coverage: { source_events: number };
-    }[];
-  };
   const matchupStints = JSON.parse(
     fs.readFileSync(path.join(dataDir, "matchup-stints.json"), "utf8"),
   ) as {
@@ -334,15 +324,6 @@ export default function Page() {
       latest: ncaaPlayerBox.generated_at,
       url: ncaaPlayerBox.seasons.at(-1)?.source_url ?? null,
       note: "Retained college rows across every available 2010–26 season; the public D1 serves the ten recent game releases plus historical season summaries. The edition receipt identifies the latest exact Parquet edition.",
-    },
-    {
-      key: "pbp",
-      label: "Play-by-play event archive",
-      rows: pbp.seasons.reduce((sum, season) => sum + season.coverage.source_events, 0),
-      seasons: pbp.seasons.map((season) => season.season),
-      latest: pbp.seasons.reduce((latest, season) => latest > season.generated_at ? latest : season.generated_at, ""),
-      url: pbp.seasons[0]?.source.url ?? null,
-      note: "Source events; shooting reconciliation is available only for the editions that publish the required fields.",
     },
     {
       key: "matchup-stints",
@@ -1052,15 +1033,6 @@ export default function Page() {
             </div>
             <p className="note">A located attempt is event evidence, not optical tracking. Rejected or unmatched rows stay out of location-derived summaries rather than being repaired by inference.</p>
             <Link href="/basketball/shooting/">Open the shooting evidence →</Link>
-          </article>
-          <article className="paper-panel">
-            <div className="eyebrow">Play by play</div>
-            <h3>{count(shooting.coverage.pbp_events || 0)} events · {count(shooting.coverage.pbp_games || 0)} games</h3>
-            <p>
-              A searchable game index connects the retained event releases to
-              the publisher&apos;s complete source pages and shot reconciliation.
-            </p>
-            <Link href="/basketball/pbp/">Open the play-by-play archive →</Link>
           </article>
         </div>
       </section>

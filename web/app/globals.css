@@ -1,0 +1,33 @@
+@import "tailwindcss";
+@source "../components";
+
+:root {
+  --floor: #eaeef7; --card: #ffffff; --ink: #141a33; --soft: #56607f; --line: #d5dcec; --key: #3a2ed0; --key-soft: #e5e3fb;
+  --ball: #e85d0c; --good: #087a50; --bad: #bd2745; --maple: #e8c08a; --maple-line: #a9713a;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --floor: #151a31; --card: #1f2645; --ink: #eef1fc; --soft: #a9b2d2; --line: #343d63; --key: #a59eff; --key-soft: #2f2f66;
+    --ball: #ff8a47; --good: #4fd39d; --bad: #ff8397; --maple: #c9985e; --maple-line: #6d431c;
+    color-scheme: dark;
+  }
+}
+@theme inline {
+  --color-floor: var(--floor); --color-card: var(--card); --color-ink: var(--ink); --color-soft: var(--soft); --color-line: var(--line);
+  --color-key: var(--key); --color-key-soft: var(--key-soft); --color-ball: var(--ball); --color-good: var(--good); --color-bad: var(--bad);
+  --font-sans: var(--font-archivo), system-ui, sans-serif;
+}
+body { background: var(--floor); color: var(--ink); font-variant-numeric: tabular-nums; -webkit-font-smoothing: antialiased; }
+/* Archivo's width axis does the work a second typeface would: wide for names and scores, normal for reading. */
+.wide { font-stretch: 118%; font-weight: 800; letter-spacing: -0.015em; }
+.tight { font-stretch: 84%; }
+h1, h2, h3 { text-wrap: balance; }
+:focus-visible { outline: 3px solid var(--ball); outline-offset: 2px; border-radius: 4px; }
+button { cursor: pointer; }
+.half { transition: flex-basis .45s cubic-bezier(.2, .8, .2, 1), filter .15s; }
+.half:not(:disabled):active { filter: brightness(1.15); }
+.spot { transition: fill-opacity .3s; }
+@keyframes stamp { from { transform: scale(1.6); opacity: 0; } }
+.stamp { animation: stamp .22s cubic-bezier(.2, .9, .3, 1.2); }
+@media (prefers-reduced-motion: reduce) { *, ::before, ::after { animation: none !important; transition: none !important; } }

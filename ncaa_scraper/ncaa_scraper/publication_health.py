@@ -771,7 +771,6 @@ def check_freshness(
             if selected == "basketball":
                 for relative in (
                     "basketball/history/index.json",
-                    "basketball/pbp-catalog.json",
                     "basketball/matchup-stints.json",
                     "basketball/ncaa-team-box.json",
                     "basketball/impact-within-team.json",

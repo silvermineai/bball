@@ -1,0 +1,1 @@
+{ "extends": "expo/tsconfig.base", "compilerOptions": { "strict": true, "paths": { "@/*": ["./*"], "@shared/*": ["../shared/*"] } }, "exclude": ["node_modules"] }

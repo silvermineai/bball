@@ -29,7 +29,6 @@ export default function sitemap(): MetadataRoute.Sitemap {
     "/basketball/crosswalk/",
     "/basketball/games/",
     "/basketball/shooting/",
-    "/basketball/pbp/",
     "/basketball/possession-style/",
     "/basketball/game-context/",
     "/basketball/identity-review/",
