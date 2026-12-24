@@ -58,7 +58,7 @@ These ratings use final scores only, because that is all past seasons have. Sett
 | Division II | 1,524 | 69.3% | 57.2% | 9.9 |
 | Division III | 1,967 | 72.6% | 56.5% | 10.4 |
 
-What these divisions do not have: player photos, heights, shot locations, lineups, or betting lines. The feed has no player ids either, so a player is a name on a team and does not carry over a transfer. NCAA.com publishes no player stats for 15 schools that recently joined. NAIA schools appear only as opponents.
+What these divisions do not have: player photos, heights, shot locations, lineups, or betting lines. The feed has no player ids either, so a player is a name on a team and does not carry over a transfer. NCAA.com publishes no player stats for 15 schools that recently joined, so [`hoops/campus.py`](hoops/campus.py) reads those from each school's own athletics site: one page per finished game, waiting the 10 or 30 seconds between pages that the sites ask for, and only when both teams' player points add up to the final score. NAIA schools appear only as opponents.
 
 Data comes from [SportsDataverse](https://github.com/sportsdataverse) releases (CC BY 4.0), including DraftKings lines. Division II and III schedules and box scores come from the data service behind NCAA.com's scoreboard (`hoops/ncaa.py`). It is not a documented API and could change without notice; if it does, Division I keeps refreshing on its own.
 

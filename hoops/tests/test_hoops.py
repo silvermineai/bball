@@ -7,7 +7,7 @@ import numpy as np
 import polars as pl
 import pytest
 
-from hoops import games, lineups, lower, market, ncaa, shots, store
+from hoops import campus, games, lineups, lower, market, ncaa, shots, store
 
 
 def ratings_on(season, day):
@@ -92,6 +92,25 @@ def test_box_lines_and_player_names():
     assert ncaa.parse_box({"teams": box["teams"], "teamBoxscore": [side(7), side(8)]}) is None
     assert ncaa.player_key("J.D. Smith Jr.") == ncaa.player_key("JD Smith") == "jd smith"
     assert ncaa.PLAYER_BASE < ncaa.player_id(1, "jd smith") < 2 ** 53
+
+
+def test_school_site_boxes():
+    row = lambda *c: "<tr>" + "".join(f"<td>{x}</td>" for x in c) + "</tr>"
+    sidearm = lambda *rows: "<table>" + row("##", "Player", "GS", "MIN", "FG", "3PT", "FT", "ORB-DRB", "REB", "PF", "A", "TO", "BLK", "STL", "PTS") + "".join(rows) + "</table>"
+    page = "<html>" + sidearm(row("02", "02 <a class='boxscore_player_link'>Mora, Julian</a>", "*", 35, "5-11", "4-6", "6-6", "1-2", 3, 2, 2, 1, 0, 3, 20),
+                              row("TM", "TM Team", "", "", "0-0", "0-0", "0-0", "2-4", 6, 0, 0, 2, 0, 0, 0)) + sidearm(row("1", "SMITH,JOE", "", 9, "1-2", "0-0", "0-0", "0-1", 1, 0, 0, 0, 0, 0, 2)) + "</html>"
+    sides = campus.parse_box(page)
+    us = campus.pick(sides, 20, 2)
+    assert len(us) == 1 and (us[0]["name"], us[0]["num"], us[0]["starter"], us[0]["tpa"], us[0]["orb"], us[0]["pts"]) == ("Julian Mora", "2", 1, 6, 1, 20)
+    assert campus.pick(sides, 2, 20)[0]["name"] == "Joe Smith"
+    assert campus.pick(sides + sides, 20, 2) == us  # halves listed after the full game
+    roster = "<table>" + row("#", "Name", "Name", "Pos.", "Yr.") + row("0", "No.: 0", "Trey", "Wilson III", "Pos.: G", "Yr.: 2nd") + "</table>"
+    assert campus.parse_roster(roster) == {"trey wilson": ("G", "Sophomore")}
+    assert campus.pick(sides, 21, 2) is None  # a box that does not add up to the final score is not used
+    presto = "<table>" + row("Player", "MIN", "FGM-A", "3PM-A", "FTM-A", "OREB", "DREB", "REB", "AST", "STL", "BLK", "TO", "PF", "PTS") + row("STARTERS") \
+        + row("15 - <a class='player-name'>Jack Swider</a> - F", 38, "2-6", "2-6", "2-2", 2, 6, 8, 2, 1, 2, 2, 3, 8) + row("RESERVES") + row("3 - <a class='player-name'>Al Ito</a> - G", 5, "0-1", "0-0", "0-0", 0, 0, 0, 0, 0, 0, 0, 0, 0) + "</table>"
+    a, b = campus.parse_box(presto)[0]
+    assert (a["pos"], a["starter"], a["orb"], a["ast"], b["starter"]) == ("F", 1, 2, 2, 0)
 
 
 def test_hexagons_find_the_nearest_centre():

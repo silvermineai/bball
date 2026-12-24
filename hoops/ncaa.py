@@ -177,7 +177,7 @@ def boxes(db, season: int, log=print) -> int:
             got = parse_box(box)
             if got:
                 db.executemany("UPDATE teams SET id=?, full=?, mascot=?, color=? WHERE slug=?", got[0])
-                db.execute("DELETE FROM lines WHERE contest=?", (i,))
+                db.executemany("DELETE FROM lines WHERE contest=? AND team=?", {(i, r[0]) for r in got[1]})
                 db.executemany(f"INSERT INTO lines VALUES ({','.join('?' * (7 + len(STATS)))})", [(i, *r) for r in got[1]])
                 n += 1
             db.execute("INSERT INTO boxes VALUES (?,1,?,?) ON CONFLICT(id) DO UPDATE SET tries=tries+1, ok=excluded.ok, at=excluded.at", (i, int(bool(got)), dt.datetime.now(dt.timezone.utc).isoformat()))
@@ -190,6 +190,7 @@ def boxes(db, season: int, log=print) -> int:
 
 def refresh(log=print) -> list[str]:
     """This season in full; the two before it as scores only, to seed and tune the ratings."""
+    from . import campus
     db, today, changed = connect(), dt.date.today(), []
     try:
         for old in (sources.SEASON - 2, sources.SEASON - 1):
@@ -200,6 +201,8 @@ def refresh(log=print) -> list[str]:
         after = db.execute("SELECT count(*), total(hs), total(as_), count(DISTINCT date) FROM contests WHERE season=?", (sources.SEASON,)).fetchone()
         if n := boxes(db, sources.SEASON, log):
             changed.append(f"ncaa_box ({n} games)")
+        if n := campus.refresh(db, sources.SEASON, log):
+            changed.append(f"campus_box ({n} games)")
         if before != after:
             changed.append("ncaa_schedule")
     finally:
