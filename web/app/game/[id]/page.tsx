@@ -1,73 +1,68 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { Clock } from "@/components/clock";
 import { ShotPicker } from "@/components/court";
-import { Tug } from "@/components/tug";
-import { matchup, who } from "@/lib/db";
-import { dayText, duel, FACTORS, gamePlan, ordinal, pct, projectLine, signed, spreadText, type Factor, type Game, type Team } from "@shared/core";
+import { Head } from "@/components/game";
+import { Face, Logo } from "@/components/pics";
+import { Poster } from "@/components/poster";
+import { matchup, stars, who } from "@/lib/db";
+import { dayText, duel, FACTORS, gamePlan, ordinal, projectLine, signed, spreadText, type Factor, type Game, type Team } from "@shared/core";
 
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }) {
   const m = matchup("local", Number((await params).id));
   return { title: m ? `${m.game.away.name} ${m.game.neutral ? "vs" : "at"} ${m.game.home.name}` : "Game not found" };
 }
-const H = ({ children, sub }: { children: React.ReactNode; sub?: string }) => <><h2 className="wide text-2xl">{children}</h2>{sub && <p className="mb-4 mt-1 max-w-prose text-soft">{sub}</p>}</>;
+const TeamHead = ({ t, children }: { t: Team; children?: React.ReactNode }) => <h3 className="mb-3 flex items-center gap-2.5 text-lg font-bold"><Logo id={t.id} size={28} />{children ?? t.name}</h3>;
 
 export default async function Page({ params }: { params: Promise<{ id: string }> }) {
   const m = matchup((await who()).id, Number((await params).id));
   if (!m) notFound();
   const { game: g, home, away } = m, c = duel(g.home, g.away), known = g.model !== null && g.total !== null;
-  const hp = known ? (g.total! + g.model!) / 2 : 0, ap = known ? (g.total! - g.model!) / 2 : 0;
-  const head = (t: Team, pts: number, r = false) => (
-    <Link prefetch={false} href={t.d1 ? `/team/${t.id}` : "#"} className={`min-w-0 ${r ? "text-right" : ""}`}>
-      <span className="wide block text-xl leading-tight md:text-4xl">{t.name}</span><span className="text-sm text-soft md:text-base">{t.rank ? `No. ${t.rank}, ` : ""}{t.w}–{t.l}</span>
-      <span className="wide mt-2 block text-5xl md:text-7xl">{g.final ? (r ? g.hs : g.as) : known ? Math.round(pts) : ""}</span>
-    </Link>);
   const sides = [{ me: away, opp: home }, { me: home, opp: away }];
+  const tabs = [known && ["plan", "Game plan"], home.team.ff && away.team.ff && ["edge", "Team edges"], known && ["players", "Players"], known && ["shot", "Next shot"], known && ["groups", "Lineups"], ["form", "Form"]].filter(Boolean) as [string, string][];
   return (
-    <div className="space-y-10">
-      <section className="rounded-xl bg-card p-4 md:p-8">
-        <p className="mb-5 text-center text-soft">{dayText(g.date, true)}, <Clock {...g} initial={g.tbd ? "time TBD" : "Final"} />{g.venue ? `. ${g.venue}` : ""}{g.neutral ? " (neutral)" : ""}{g.tv ? `. ${g.tv}` : ""}</p>
-        <h1 className="sr-only">{g.away.name} at {g.home.name}</h1>
-        <div className="mb-5 grid grid-cols-2 gap-4">{head(g.away, ap)}{head(g.home, hp, true)}</div>
-        <Tug key={`${g.pick?.side}`} game={g} big />
-        {known && (
-          <dl className="mt-6 grid grid-cols-2 gap-x-6 gap-y-4 md:grid-cols-4">
-            <Fact t={g.final ? "Model said" : "Model"} v={spreadText(g.model!, g.home, g.away)} s={`Four in five land within ${m.half80.toFixed(0)} points`} />
-            <Fact t="Vegas" v={g.market === null ? "No line yet" : spreadText(g.market, g.home, g.away)} s={g.marketOpen !== null ? `Opened ${spreadText(g.marketOpen, g.home, g.away)}` : g.oddsDate ? "" : g.market === null ? "Lines post about a day out" : "Closing line"} />
-            <Fact t="Total points" v={g.total!.toFixed(0)} s={g.totalLine !== null ? `Vegas ${g.totalLine}` : ""} />
-            {g.marketWin !== null && <Fact t="Vegas win chance" v={`${g.marketWin >= 0.5 ? g.home.abbr : g.away.abbr} ${pct(Math.max(g.marketWin, 1 - g.marketWin))}`} s={g.mlHome !== null ? `${g.away.abbr} ${signed(g.mlAway!, 0)}, ${g.home.abbr} ${signed(g.mlHome, 0)}` : ""} />}
-          </dl>)}
-        {g.final && known && <p className="mt-5 font-semibold">{verdict(g)}{!g.live && <span className="font-normal text-soft"> This prediction was rebuilt afterward using only earlier games.</span>}</p>}
-      </section>
+    <>
+      <Poster game={g} stars={stars(g)} />
+      <nav aria-label="On this page" className="sticky top-15 z-30 border-b border-line bg-card/90 backdrop-blur-xl md:top-16"><div className="wrap quiet flex gap-1 overflow-x-auto">{tabs.map(([id, t]) => <a key={id} href={`#${id}`} className="whitespace-nowrap px-3 py-3.5 text-sm font-semibold text-soft first:-ml-3 hover:text-ink">{t}</a>)}</div></nav>
+      <div className="wrap mt-8 space-y-14 md:mt-10">
+        {known && <section className="panel grid divide-line max-md:divide-y md:grid-cols-3 md:divide-x">
+          <Fact t="Likely range" v={`± ${m.half80.toFixed(0)} points`} s="Four in five games finish this close to the prediction" />
+          <Fact t="Total points" v={g.total!.toFixed(0)} s={g.totalLine !== null ? `Vegas has ${g.totalLine}` : "No Vegas total yet"} />
+          <Fact t="Line movement" v={g.marketOpen !== null && g.market !== null ? (g.marketOpen === g.market ? "None" : `${Math.abs(g.market - g.marketOpen).toFixed(1)} points`) : "–"} s={g.marketOpen !== null ? `Opened ${spreadText(g.marketOpen, g.home, g.away)}${g.mlHome !== null ? `. Moneyline ${g.away.abbr} ${signed(g.mlAway!, 0)}, ${g.home.abbr} ${signed(g.mlHome, 0)}` : ""}` : g.market === null ? "Lines post about a day out" : "Closing line only"} />
+          {g.final && <p className="px-6 py-4 font-semibold border-line md:col-span-3 md:border-t">{verdict(g)}{!g.live && <span className="font-normal text-soft"> This prediction was rebuilt afterward using only earlier games.</span>}</p>}
+        </section>}
 
-      {known && <section><H>Game plan</H><div className="mt-4 grid gap-8 md:grid-cols-2">{sides.map(({ me, opp }) => {
-        const notes = gamePlan(me.team, opp.team, opp.players, m.shot);
-        return <div key={me.team.id}><h3 className="mb-3 font-bold">For {me.team.name}</h3><ul className="space-y-4">{notes.map((n) => <li key={n.title} className="border-l-4 pl-4" style={{ borderColor: me === home ? c.home : c.away }}><b>{n.title}</b><p className="text-soft">{n.body}</p></li>)}</ul></div>;
-      })}</div></section>}
+        {known && <section id="plan" className="scroll-mt-32"><Head>Game plan</Head><div className="grid gap-4 md:grid-cols-2">{sides.map(({ me, opp }) => {
+          const notes = gamePlan(me.team, opp.team, opp.players, m.shot), col = me === home ? c.home : c.away;
+          return <div key={me.team.id} className="panel"><div className="flex h-18 items-center gap-3 px-5" style={{ background: col, color: me === home ? c.onHome : c.onAway }}><span className="grid size-11 place-items-center rounded-full bg-white"><img src={`/img/logo/${me.team.id}`} alt="" width={32} height={32} className="size-8 object-contain" /></span><h3 className="display text-3xl">{me.team.name}</h3></div>
+            <ul className="divide-y divide-line px-5">{notes.map((n) => <li key={n.title} className="py-4"><b className="navtype block text-2xl">{n.title}</b><p className="mt-1 text-soft">{n.body}</p></li>)}</ul></div>;
+        })}</div></section>}
 
-      {home.team.ff && away.team.ff && <section><H sub="Offense against the other team’s defense, with national rank. The longer bar has the edge.">Where it’s decided</H>
-        <div className="grid gap-x-10 gap-y-6 md:grid-cols-2">{sides.map(({ me, opp }) => <div key={me.team.id}>
-          <h3 className="mb-2 font-bold">When {me.team.name} has the ball</h3>
-          {FACTORS.map((f, i) => <Clash key={f} name={f} o={me.team.ff!.o[i]} d={opp.team.ff!.d[i]} oc={me === home ? c.home : c.away} dc={me === home ? c.away : c.home} />)}</div>)}</div></section>}
+        {home.team.ff && away.team.ff && <section id="edge" className="scroll-mt-32"><Head sub="Offense against the other team’s defense, with national rank. The longer bar has the edge.">Where it’s decided</Head>
+          <div className="grid gap-4 md:grid-cols-2">{sides.map(({ me, opp }) => <div key={me.team.id} className="panel p-5 md:p-6">
+            <TeamHead t={me.team}>{me.team.name} with the ball</TeamHead>
+            {FACTORS.map((f, i) => <Clash key={f} name={f} o={me.team.ff!.o[i]} d={opp.team.ff!.d[i]} oc={me === home ? c.home : c.away} dc={me === home ? c.away : c.home} />)}</div>)}</div></section>}
 
-      {known && <section><H sub="Expected stat lines for this game, adjusted for the opponent’s defense and the pace.">Who to watch</H>
-        <div className="grid gap-8 md:grid-cols-2">{sides.map(({ me, opp }) => <div key={me.team.id} className="overflow-x-auto"><h3 className="mb-1 font-bold">{me.team.name}</h3>
-          <table className="w-full"><thead className="text-sm text-soft"><tr><th className="py-1 text-left font-normal">Player</th>{["Rating", "Min", "Pts", "Reb", "Ast"].map((h) => <th key={h} className="px-1 text-right font-normal">{h}</th>)}</tr></thead>
-            <tbody>{me.players.slice(0, 8).map((p) => { const l = projectLine(p, opp.team, me.team, m.league)!; return (
-              <tr key={p.id} className="border-t border-line"><td className="py-2"><Link prefetch={false} className="font-semibold hover:text-key" href={`/player/${p.id}`}>{p.name}</Link></td><td className="wide text-right">{p.ovr ?? "–"}</td>{[l.min, l.pts, l.reb, l.ast].map((v, i) => <td key={i} className="px-1 text-right">{v.toFixed(i ? 1 : 0)}</td>)}</tr>); })}</tbody></table></div>)}</div></section>}
+        {known && <section id="players" className="scroll-mt-32"><Head sub="Expected stat lines for this game, adjusted for the opponent’s defense and the pace.">Players to watch</Head>
+          <div className="grid gap-4 md:grid-cols-2">{sides.map(({ me, opp }) => <div key={me.team.id} className="panel overflow-x-auto p-5 md:p-6"><TeamHead t={me.team} />
+            <table className="w-full"><thead className="text-xs text-soft"><tr><th className="py-1 text-left font-normal">Player</th>{["Rating", "Min", "Pts", "Reb", "Ast"].map((h) => <th key={h} className="px-1.5 text-right font-normal">{h}</th>)}</tr></thead>
+              <tbody>{me.players.slice(0, 8).map((p) => { const l = projectLine(p, opp.team, me.team, m.league)!; return (
+                <tr key={p.id} className="border-t border-line"><td className="py-2"><Link prefetch={false} className="flex items-center gap-2.5 font-semibold leading-tight hover:underline" href={`/player/${p.id}`}><Face id={p.id} color={me.team.color} size={36} />{p.name}</Link></td><td className="num px-1.5 text-right text-xl text-soft">{p.ovr ?? "–"}</td>{[l.min, l.pts, l.reb, l.ast].map((v, i) => <td key={i} className={`px-1.5 text-right ${i === 1 ? "num text-2xl" : ""}`}>{v.toFixed(i ? 1 : 0)}</td>)}</tr>); })}</tbody></table></div>)}</div></section>}
 
-      {known && <section><H sub="Pick a player, then change what just happened. The model knows the player’s habits and what this defense gives up.">Where’s the next shot?</H>
-        <div className="space-y-10">{sides.map(({ me, opp }) => <div key={me.team.id}><h3 className="mb-3 font-bold">{me.team.name}</h3><ShotPicker players={me.players} model={m.shot} allow={opp.team.allow} against={opp.team.name} /></div>)}</div></section>}
+        {known && <section id="shot" className="scroll-mt-32"><Head sub="Pick a player, then change what just happened. The model knows the player’s habits and what this defense gives up.">Where’s the next shot?</Head>
+          <div className="space-y-4">{sides.map(({ me, opp }) => <div key={me.team.id} className="panel p-5 md:p-6"><TeamHead t={me.team} /><ShotPicker players={me.players} model={m.shot} allow={opp.team.allow} against={opp.team.name} /></div>)}</div></section>}
 
-      {known && <section><H sub="The five each team should lean on, projected against its usual look.">Best groups</H><div className="grid gap-6 md:grid-cols-2">{sides.map(({ me }) => { const u = me.units.find((x) => x.kind === "best"), n = new Map(me.players.map((p) => [p.id, p.name])); return (
-        <div key={me.team.id} className="rounded-xl bg-card p-4"><h3 className="font-bold">{me.team.name} {u && <span className="text-good">{signed(u.proj)}</span>}</h3><p className="my-2">{u ? u.players.map((i) => n.get(i) ?? "Reserve").join(", ") : "Not enough lineup data yet."}</p><Link prefetch={false} className="font-semibold text-key underline" href={`/team/${me.team.id}#lineups`}>Build your own five</Link></div>); })}</div></section>}
+        {known && <section id="groups" className="scroll-mt-32"><Head sub="The five each team should lean on, projected in points per 100 possessions against its usual look.">Best five</Head><div className="grid gap-4 md:grid-cols-2">{sides.map(({ me }) => { const u = me.units.find((x) => x.kind === "best"), n = new Map(me.players.map((p) => [p.id, p.name])); return (
+          <div key={me.team.id} className="panel p-5 md:p-6"><div className="flex items-start justify-between gap-3"><TeamHead t={me.team} />{u && <span className="num text-4xl text-good">{signed(u.proj)}</span>}</div>
+            {u ? <ul className="grid grid-cols-5 gap-2">{u.players.map((i) => <li key={i} className="flex flex-col items-center gap-2 text-center text-xs font-semibold leading-tight"><Face id={i} color={me.team.color} size={56} />{n.get(i) ?? "Reserve"}</li>)}</ul> : <p className="text-soft">Not enough lineup data yet.</p>}
+            <Link prefetch={false} className="mt-5 inline-flex h-10 items-center rounded-full bg-ink px-5 text-sm font-semibold text-floor hover:opacity-85" href={`/team/${me.team.id}#lineups`}>Build your own five</Link></div>); })}</div></section>}
 
-      <section><H>Lately</H><div className="mt-3 grid gap-8 md:grid-cols-2">{sides.map(({ me }) => <div key={me.team.id}><h3 className="mb-1 font-bold">{me.team.name}</h3>{me.form.length ? <ul className="divide-y divide-line">{me.form.map((x) => <Result key={x.id} g={x} t={me.team.id} />)}</ul> : <p className="text-soft">No games played yet.</p>}</div>)}</div>
-        {m.meetings.length > 0 && <div className="mt-6"><h3 className="mb-1 font-bold">Already met this season</h3><ul className="divide-y divide-line">{m.meetings.map((x) => <Result key={x.id} g={x} t={g.home.id} />)}</ul></div>}</section>
-    </div>
+        <section id="form" className="scroll-mt-32"><Head>Recent form</Head><div className="grid gap-4 md:grid-cols-2">{sides.map(({ me }) => <div key={me.team.id} className="panel p-5 md:p-6"><TeamHead t={me.team} />{me.form.length ? <ul className="divide-y divide-line">{me.form.map((x) => <Result key={x.id} g={x} t={me.team.id} />)}</ul> : <p className="text-soft">No games played yet.</p>}</div>)}</div>
+          {m.meetings.length > 0 && <div className="panel mt-4 p-5 md:p-6"><h3 className="mb-1 font-bold">Already met this season</h3><ul className="divide-y divide-line">{m.meetings.map((x) => <Result key={x.id} g={x} t={g.home.id} />)}</ul></div>}</section>
+      </div>
+    </>
   );
 }
-const Fact = ({ t, v, s }: { t: string; v: string; s: string }) => <div><dt className="text-sm text-soft">{t}</dt><dd className="wide text-xl">{v}</dd><dd className="text-sm text-soft">{s}</dd></div>;
+const Fact = ({ t, v, s }: { t: string; v: string; s: string }) => <div className="px-6 py-5"><p className="text-xs text-soft">{t}</p><p className="num mt-1 text-4xl">{v}</p><p className="mt-1.5 text-sm text-soft">{s}</p></div>;
 function verdict(g: Game) {
   const m = g.hs! - g.as!, a = Math.abs(g.model! - m);
   if (g.market === null) return `The model missed the margin by ${a.toFixed(1)}.`;
@@ -76,10 +71,10 @@ function verdict(g: Game) {
 }
 function Clash({ name, o, d, oc, dc }: { name: string; o: Factor; d: Factor; oc: string; dc: string }) {
   const a = 366 - o[1], b = 366 - d[1];
-  return <div className="py-2"><p className="flex justify-between text-sm"><span>{o[0]} <span className="text-soft">({ordinal(o[1])})</span></span><b>{name}</b><span>{d[0]} <span className="text-soft">({ordinal(d[1])})</span></span></p>
-    <div className="mt-1 grid grid-cols-2 gap-1"><div className="flex justify-end rounded-l bg-line"><span className="h-2.5 rounded-l" style={{ width: `${(a / 365) * 100}%`, background: oc }} /></div><div className="rounded-r bg-line"><span className="block h-2.5 rounded-r" style={{ width: `${(b / 365) * 100}%`, background: dc }} /></div></div></div>;
+  return <div className="border-t border-line py-3.5"><p className="grid grid-cols-[1fr_auto_1fr] items-baseline text-sm"><span><span className="num text-2xl">{o[0]}</span> <span className="text-xs text-soft">{ordinal(o[1])}</span></span><b>{name}</b><span className="text-right"><span className="text-xs text-soft">{ordinal(d[1])}</span> <span className="num text-2xl">{d[0]}</span></span></p>
+    <div className="mt-2 grid grid-cols-2 gap-1"><div className="flex justify-end rounded-l-full bg-floor"><span className="bar h-2 rounded-l-full" style={{ width: `${(a / 365) * 100}%`, "--c": oc } as React.CSSProperties} /></div><div className="rounded-r-full bg-floor"><span className="bar block h-2 rounded-r-full" style={{ width: `${(b / 365) * 100}%`, "--c": dc } as React.CSSProperties} /></div></div></div>;
 }
 function Result({ g, t }: { g: Game; t: number }) {
   const h = g.home.id === t, o = h ? g.away : g.home, w = g.hs! > g.as! === h;
-  return <li><Link prefetch={false} href={`/game/${g.id}`} className="flex justify-between gap-3 py-2 hover:text-key"><span><b className={w ? "text-good" : "text-bad"}>{w ? "Won" : "Lost"}</b> {g.neutral ? "vs" : h ? "vs" : "at"} {o.name}</span><span>{Math.max(g.hs!, g.as!)}–{Math.min(g.hs!, g.as!)}</span></Link></li>;
+  return <li><Link prefetch={false} href={`/game/${g.id}`} className="flex items-center gap-3 py-2.5 hover:underline"><b className={`num w-4 text-xl ${w ? "text-good" : "text-bad"}`}>{w ? "W" : "L"}</b><Logo id={o.id} size={24} /><span className="min-w-0 flex-1 truncate">{g.neutral || h ? "vs" : "at"} <b>{o.name}</b></span><span className="hidden text-xs text-soft sm:inline">{dayText(g.date)}</span><span className="num w-16 text-right text-xl">{Math.max(g.hs!, g.as!)}–{Math.min(g.hs!, g.as!)}</span></Link></li>;
 }

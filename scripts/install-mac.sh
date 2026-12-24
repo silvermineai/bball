@@ -61,4 +61,5 @@ agent refresh "$ROOT" "<key>StartInterval</key><integer>10800</integer><key>Nice
   "$ROOT/.venv/bin/python" -W ignore -m hoops refresh
 
 "$TS" serve --bg --https="$PORT" http://127.0.0.1:3311 >/dev/null
+nohup "$ROOT/scripts/warm-images.sh" >"$LOGS/images.log" 2>&1 &
 echo "Hoops: $("$ROOT/scripts/hoops-url.sh")"

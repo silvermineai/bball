@@ -1,33 +1,58 @@
 @import "tailwindcss";
 @source "../components";
 
+/* Black, white and school colours. Red is always you, ink is the model, blue is Vegas. */
 :root {
-  --floor: #eaeef7; --card: #ffffff; --ink: #141a33; --soft: #56607f; --line: #d5dcec; --key: #3a2ed0; --key-soft: #e5e3fb;
-  --ball: #e85d0c; --good: #087a50; --bad: #bd2745; --maple: #e8c08a; --maple-line: #a9713a;
+  --floor: #f1f2f4; --card: #ffffff; --ink: #0c0d0f; --soft: #5a5f68; --line: #dcdfe4; --key: #d6001c; --key-soft: #fde7e9;
+  --vegas: #0a5be0; --good: #0a7a3f; --bad: #b3261e; --court: #f1f2f4; --court-line: #9aa0aa;
   color-scheme: light;
 }
 @media (prefers-color-scheme: dark) {
   :root {
-    --floor: #151a31; --card: #1f2645; --ink: #eef1fc; --soft: #a9b2d2; --line: #343d63; --key: #a59eff; --key-soft: #2f2f66;
-    --ball: #ff8a47; --good: #4fd39d; --bad: #ff8397; --maple: #c9985e; --maple-line: #6d431c;
+    --floor: #000000; --card: #151618; --ink: #f6f6f7; --soft: #a2a7b0; --line: #2c2e33; --key: #ff3347; --key-soft: #3b1015;
+    --vegas: #5c9dff; --good: #45c37d; --bad: #ff7b70; --court: #202226; --court-line: #6a707b;
     color-scheme: dark;
   }
 }
 @theme inline {
   --color-floor: var(--floor); --color-card: var(--card); --color-ink: var(--ink); --color-soft: var(--soft); --color-line: var(--line);
-  --color-key: var(--key); --color-key-soft: var(--key-soft); --color-ball: var(--ball); --color-good: var(--good); --color-bad: var(--bad);
-  --font-sans: var(--font-archivo), system-ui, sans-serif;
+  --color-key: var(--key); --color-key-soft: var(--key-soft); --color-vegas: var(--vegas); --color-good: var(--good); --color-bad: var(--bad);
+  --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
 }
 body { background: var(--floor); color: var(--ink); font-variant-numeric: tabular-nums; -webkit-font-smoothing: antialiased; }
-/* Archivo's width axis does the work a second typeface would: wide for names and scores, normal for reading. */
-.wide { font-stretch: 118%; font-weight: 800; letter-spacing: -0.015em; }
-.tight { font-stretch: 84%; }
-h1, h2, h3 { text-wrap: balance; }
-:focus-visible { outline: 3px solid var(--ball); outline-offset: 2px; border-radius: 4px; }
+/* The poster face: headlines, scores and team names. Everything else uses the device's own font. */
+.display { font-family: var(--font-poster), "Arial Narrow", sans-serif; font-weight: 900; text-transform: uppercase; line-height: .88; letter-spacing: -.012em; text-wrap: balance; }
+.num { font-family: var(--font-poster), "Arial Narrow", sans-serif; font-weight: 800; line-height: 1; letter-spacing: -.005em; }
+.navtype { font-family: var(--font-poster), "Arial Narrow", sans-serif; font-weight: 800; text-transform: uppercase; letter-spacing: .01em; line-height: 1; }
+.wrap { width: 100%; max-width: 84rem; margin-inline: auto; padding-inline: 1rem; }
+@media (min-width: 768px) { .wrap { padding-inline: 1.75rem; } }
+.panel { background: var(--card); border-radius: .75rem; overflow: hidden; }
+/* Scoreboard: one sheet, split by hairlines. */
+.board { display: grid; gap: 1px; background: var(--line); border-radius: .75rem; overflow: hidden; }
+@layer components { .board { grid-template-columns: minmax(0, 1fr); } }
+.board > * { background: var(--card); }
+/* School colours as bars. Navy and black need a lift to show up in dark mode. */
+.bar { background: var(--c); }
+@media (prefers-color-scheme: dark) { .bar { background: color-mix(in oklab, var(--c) 72%, white); } }
+.quiet::-webkit-scrollbar { display: none; }
+.quiet { scrollbar-width: none; }
+:focus-visible { outline: 3px solid var(--vegas); outline-offset: 2px; border-radius: 4px; }
 button { cursor: pointer; }
-.half { transition: flex-basis .45s cubic-bezier(.2, .8, .2, 1), filter .15s; }
-.half:not(:disabled):active { filter: brightness(1.15); }
+button:disabled { cursor: default; }
+.press { transition: transform .12s, background-color .15s, color .15s, border-color .15s; }
+.press:not(:disabled):active { transform: scale(.96); }
 .spot { transition: fill-opacity .3s; }
-@keyframes stamp { from { transform: scale(1.6); opacity: 0; } }
+@keyframes stamp { from { transform: scale(1.5); opacity: 0; } }
 .stamp { animation: stamp .22s cubic-bezier(.2, .9, .3, 1.2); }
+
+/* Poster: two schools split down the middle on a slant, each lit from above. */
+.half-l { clip-path: polygon(0 0, 56% 0, 44% 100%, 0 100%); }
+.half-r { clip-path: polygon(56% 0, 100% 0, 100% 100%, 44% 100%); }
+.lit { background-image: linear-gradient(to bottom, rgb(0 0 0 / .42), transparent 26%), radial-gradient(90% 80% at 50% 0%, rgb(255 255 255 / .2), transparent 60%), linear-gradient(to top, rgb(0 0 0 / .8), rgb(0 0 0 / .12) 62%, transparent); }
+.fade-b { -webkit-mask-image: linear-gradient(to top, transparent, #000 34%); mask-image: linear-gradient(to top, transparent, #000 34%); }
+@media (min-width: 768px) { .fade-b { -webkit-mask-image: none; mask-image: none; } }
+@keyframes in-l { from { transform: translateX(-7%); opacity: 0; } }
+@keyframes in-r { from { transform: translateX(7%); opacity: 0; } }
+.in-l { animation: in-l .55s cubic-bezier(.2, .8, .2, 1) both; }
+.in-r { animation: in-r .55s cubic-bezier(.2, .8, .2, 1) both; }
 @media (prefers-reduced-motion: reduce) { *, ::before, ::after { animation: none !important; transition: none !important; } }

@@ -213,3 +213,4 @@ web/.next/
 web/next-env.d.ts
 !web/lib/
 !mobile/lib/
+data/img/

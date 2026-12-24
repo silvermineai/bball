@@ -5,7 +5,7 @@ import path from "node:path";
 import { headers } from "next/headers";
 import { levelOf, pays, started, type Game, type LeagueBase, type Line, type LineupModel, type Pick, type Player, type Profile, type ShotModel, type Side, type Team, type TeamDetail, type Unit } from "@shared/core";
 
-const DATA = process.env.HOOPS_DATA ?? path.join(process.cwd(), "../data");
+export const DATA = process.env.HOOPS_DATA ?? path.join(process.cwd(), "../data");
 const FILE = path.join(DATA, "hoops.sqlite3");
 type Row = Record<string, any>;
 
@@ -26,6 +26,14 @@ export function meta<T = any>(key: string): T {
   const s = store();
   if (!s.meta.has(key)) s.meta.set(key, JSON.parse(one("SELECT json FROM meta WHERE key=?", key)!.json));
   return s.meta.get(key);
+}
+
+/** Front-page pieces that are the same for everyone, rebuilt each minute and whenever the data changes. */
+function shared<T>(name: string, make: () => T): T {
+  const m = store().meta, key = `:${name}`, now = Math.floor(Date.now() / 6e4), hit = m.get(key);
+  if (hit?.now === now) return hit.v;
+  const v = make(); m.set(key, { now, v });
+  return v;
 }
 
 let picksDb: DatabaseSync | null = null;
@@ -134,6 +142,56 @@ export const shotModel = (): ShotModel => { const m = meta("shots"); return { co
 export const league = () => meta<LeagueBase>("league");
 const lineupModel = (t: number): LineupModel => ({ centre: meta("centre")[t] ?? 0, fitCoef: meta("lineups").fit_coef });
 
+/** Colour and initials for a stand-in image, or null when the id is not ours. */
+export function imageOwner(id: number, isTeam: boolean) {
+  const r = isTeam ? one("SELECT abbr, name, color FROM teams WHERE id=?", id) : one("SELECT '' abbr, name, '' color FROM players WHERE id=?", id);
+  return r ? { abbr: (r.abbr ?? r.name) as string, color: (r.color ?? "24355e") as string } : null;
+}
+export type Star = { id: number; name: string; ppg: number; reb: number; ast: number; pts: number | null };
+const star = (t: number): Star | null => {
+  const p = roster(t).filter((x) => x.proj && x.g >= 3).sort((a, b) => b.proj![1] - a.proj![1])[0];
+  return p ? { id: p.id, name: p.name, ppg: p.ppg, reb: p.pg.reb, ast: p.pg.ast, pts: p.proj![1] } : null;
+};
+export const stars = (g: Game) => ({ home: star(g.home.id), away: star(g.away.id) });
+/** The best game of the coming days: two strong teams, close, and soon. */
+export function featured(user: string, from: string) {
+  const list = games(user, "WHERE g.final=0 AND g.win IS NOT NULL AND g.date>=? AND g.date<=date(?, '+10 days') AND h.rank<=80 AND a.rank<=80 ORDER BY g.date", from, from).filter((g) => !started(g));
+  const cost = (g: Game) => Math.min(g.home.rank!, 60) + Math.min(g.away.rank!, 60) + Math.abs(g.win! - 0.5) * 70 + (Date.parse(g.date) - Date.parse(from)) / 864e5 * 2;
+  return list.sort((a, b) => cost(a) - cost(b))[0] ?? null;
+}
+/** Where the front page opens: today if it has a game worth predicting, otherwise the next day that does. */
+export const openingDay = (d: string) => (one("SELECT date FROM games WHERE date>=? AND win IS NOT NULL AND final=0 AND tip>? ORDER BY date LIMIT 1", d, new Date().toISOString().slice(0, 16))?.date ?? nearestDay(d)) as string;
+export function rail(date: string) {
+  const q = (op: string, dir: string, n: number) => all(`SELECT date, count(*) n FROM games WHERE date ${op} ? GROUP BY date ORDER BY date ${dir} LIMIT ${n}`, date) as { date: string; n: number }[];
+  return [...q("<", "DESC", 3).reverse(), ...q(">=", "ASC", 4)];
+}
+/** Latest finals, then what is next, best teams first. */
+export const strip = () => shared("strip", buildStrip);
+function buildStrip() {
+  const last = one("SELECT max(date) d FROM games WHERE final=1")?.d as string, next = openingDay(last > new Date().toISOString().slice(0, 10) ? last : new Date().toLocaleDateString("en-CA", { timeZone: "America/New_York" }));
+  const pull = (d: string, final: number) => all(`${GAME} WHERE g.date=? AND g.final=? AND h.d1 AND a.d1 ORDER BY min(h.rank,a.rank) LIMIT 9`, d, final).map((r) => game(r, new Map()));
+  return { last: { date: last, games: pull(last, 1) }, next: { date: next, games: pull(next, 0) } };
+}
+export type Story = { kind: "upset" | "star" | "close"; game: Game; player?: { id: number; name: string; team: number; pts: number; reb: number; ast: number } };
+/** What happened on the latest finished day: the upset, the best night and the closest finish. */
+export const stories = () => shared("stories", () => buildStories(""));
+function buildStories(user: string): { date: string; list: Story[] } {
+  const date = one("SELECT max(date) d FROM games WHERE final=1")!.d as string;
+  const list = games(user, "WHERE g.date=? AND g.final=1 AND h.d1 AND a.d1", date), out: Story[] = [];
+  const known = list.filter((g) => g.win !== null), odds = (g: Game) => (g.hs! > g.as! ? g.win! : 1 - g.win!);
+  const upset = [...known].sort((a, b) => odds(a) - odds(b))[0];
+  if (upset && odds(upset) < 0.4) out.push({ kind: "upset", game: upset });
+  const top = one("SELECT x.*, p.name FROM player_games x JOIN players p ON p.id=x.player JOIN games g ON g.id=x.game WHERE g.date=? ORDER BY x.pts + 0.7*x.reb + 0.7*x.ast DESC LIMIT 1", date);
+  const at = top && list.find((g) => g.id === top.game);
+  if (at) out.push({ kind: "star", game: at, player: { id: top.player, name: top.name, team: top.team, pts: top.pts, reb: top.reb, ast: top.ast } });
+  const weight = (g: Game) => Math.abs(g.hs! - g.as!) * 25 + Math.min(g.home.rank ?? 400, g.away.rank ?? 400);
+  const close = list.filter((g) => !out.some((o) => o.game.id === g.id)).sort((a, b) => weight(a) - weight(b))[0];
+  if (close) out.push({ kind: "close", game: close });
+  return { date, list: out };
+}
+export const top = (n: number) => shared(`top${n}`, () => all("SELECT * FROM teams WHERE d1=1 ORDER BY rank LIMIT ?", n).map((r) => team(r)));
+export const scorers = (n: number) => shared(`scorers${n}`, () => all("SELECT p.id, p.name, t.id team, t.name school, p.ppg FROM players p JOIN teams t ON t.id=p.team WHERE p.g>=6 AND p.mpg>=20 ORDER BY p.ppg DESC LIMIT ?", n) as { id: number; name: string; team: number; school: string; ppg: number }[]);
+
 export function matchup(user: string, id: number) {
   const g = games(user, "WHERE g.id=?", id)[0];
   if (!g) return null;
@@ -159,8 +217,8 @@ export function playerPage(id: number) {
   return { player: player(r), team: detail(r.team)!, log, shot: shotModel() };
 }
 export function leaders() {
-  const q = (expr: string, where = "") => all(`SELECT p.id, p.name, t.name team, t.color, ${expr} v FROM players p JOIN teams t ON t.id=p.team WHERE p.g>=6 AND p.mpg>=20 ${where} ORDER BY v DESC LIMIT 5`);
-  const single = (c: string) => all(`SELECT p.id, p.name, t.name team, t.color, x.${c} v, g.date FROM player_games x JOIN players p ON p.id=x.player JOIN teams t ON t.id=p.team JOIN games g ON g.id=x.game ORDER BY x.${c} DESC LIMIT 5`);
+  const q = (expr: string, where = "") => all(`SELECT p.id, p.name, t.name team, t.id tid, t.color, t.alt, ${expr} v FROM players p JOIN teams t ON t.id=p.team WHERE p.g>=6 AND p.mpg>=20 ${where} ORDER BY v DESC LIMIT 5`);
+  const single = (c: string) => all(`SELECT p.id, p.name, t.name team, t.id tid, t.color, t.alt, x.${c} v, g.date FROM player_games x JOIN players p ON p.id=x.player JOIN teams t ON t.id=p.team JOIN games g ON g.id=x.game ORDER BY x.${c} DESC LIMIT 5`);
   const j = (k: string) => `json_extract(p.data,'$.pg.${k}')`;
   return {
     season: [["Impact rating", q("p.ovr")], ["Points", q("round(p.ppg,1)")], ["Rebounds", q(j("reb"))], ["Assists", q(j("ast"))], ["Steals", q(j("stl"))], ["Blocks", q(j("blk"))]] as [string, Row[]][],

@@ -14,7 +14,7 @@
     "android": {
       "package": "ai.silvermine.hoops",
       "adaptiveIcon": {
-        "backgroundColor": "#3a2ed0",
+        "backgroundColor": "#d6001c",
         "foregroundImage": "./assets/android-icon-foreground.png",
         "monochromeImage": "./assets/android-icon-monochrome.png"
       }

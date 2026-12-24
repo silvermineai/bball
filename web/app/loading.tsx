@@ -1,1 +1,1 @@
-export default function Loading() { return <p role="status" className="py-16 text-center text-soft">Loading</p>; }
+export default function Loading() { return <div role="status" aria-label="Loading" className="wrap mt-10 space-y-4"><div className="h-72 animate-pulse rounded-xl bg-line" /><div className="grid gap-4 md:grid-cols-2"><div className="h-44 animate-pulse rounded-xl bg-line" /><div className="h-44 animate-pulse rounded-xl bg-line" /></div></div>; }

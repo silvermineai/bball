@@ -15,7 +15,7 @@ test("levels always leave points to earn", () => { for (const xp of [0, 39, 40, 
 test("words", () => { assert.equal(spreadText(-6.5, team("DUKE"), team("UNC")), "UNC by 6.5"); assert.equal(spreadText(0, team("A"), team("B")), "Even"); assert.equal(pct(0.997), ">99%"); });
 test("bars never put two similar colours together", () => {
   const c = duel({ color: "003087", alt: "ffffff" }, { color: "00356b", alt: "ffffff" });
-  assert.notEqual(c.home, c.away); assert.equal(inkOn("ffffff"), "#141a33");
+  assert.notEqual(c.home, c.away); assert.equal(inkOn("ffffff"), "#0c0d0f");
 });
 
 test("app math matches the Python models", { skip: !existsSync(file) }, () => {

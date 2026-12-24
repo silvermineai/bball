@@ -1,28 +1,32 @@
 import type { Metadata, Viewport } from "next";
-import { Archivo } from "next/font/google";
-import Link from "next/link";
-import { Nav, Search } from "@/components/chrome";
+import { Sofia_Sans_Extra_Condensed } from "next/font/google";
+import { Suspense } from "react";
+import { Nav, Search, Wordmark } from "@/components/chrome";
+import { Strip } from "@/components/strip";
+import { meta } from "@/lib/db";
+import { dayText } from "@shared/core";
 import "./globals.css";
 
-const archivo = Archivo({ subsets: ["latin"], axes: ["wdth"], variable: "--font-archivo", display: "swap" });
+const poster = Sofia_Sans_Extra_Condensed({ subsets: ["latin"], variable: "--font-poster", display: "swap" });
 export const metadata: Metadata = {
   title: { default: "Silvermine Hoops", template: "%s | Silvermine Hoops" },
   description: "Pick college basketball games against the model and Vegas, and scout every matchup.",
-  appleWebApp: { capable: true, title: "Hoops", statusBarStyle: "default" },
+  appleWebApp: { capable: true, title: "Hoops", statusBarStyle: "black" },
 };
-export const viewport: Viewport = { themeColor: [{ media: "(prefers-color-scheme: light)", color: "#eaeef7" }, { media: "(prefers-color-scheme: dark)", color: "#151a31" }], viewportFit: "cover" };
+export const viewport: Viewport = { themeColor: "#000000", viewportFit: "cover" };
+export const dynamic = "force-dynamic";
 
 export default function Layout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en" className={archivo.variable}>
-      <body className="pb-24 md:pb-10">
+    <html lang="en" className={poster.variable}>
+      <body className="pb-20 md:pb-0">
         <a href="#main" className="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-4 focus:z-50 focus:bg-card focus:p-3">Skip to content</a>
-        <header className="mx-auto flex max-w-6xl flex-wrap items-center gap-x-8 gap-y-3 px-4 pb-4 pt-5">
-          <Link prefetch={false} href="/" className="wide text-xl">Silvermine Hoops</Link>
-          <Nav />
-          <Search />
+        <Suspense fallback={<div className="h-19 bg-black" />}><Strip /></Suspense>
+        <header className="sticky top-0 z-40 bg-black text-white">
+          <div className="wrap flex h-15 items-center gap-6 md:h-16"><Wordmark /><Nav /><Search /></div>
         </header>
-        <main id="main" className="mx-auto max-w-6xl px-4">{children}</main>
+        <main id="main">{children}</main>
+        <footer className="mt-16 bg-black py-10 text-white/70"><div className="wrap flex flex-wrap items-end justify-between gap-6 text-sm"><Wordmark /><p className="max-w-prose">Scores through {dayText(meta("scores_through"))}. Data from <a className="text-white underline" href="https://github.com/sportsdataverse/sportsdataverse-data">SportsDataverse</a>, lines from DraftKings. Team ranks are the model’s, not the AP poll. Predictions are for scouting and pick’em, not betting.</p></div></footer>
       </body>
     </html>
   );

@@ -100,7 +100,7 @@ export function duel(home: { color?: string | null; alt?: string | null }, away:
   if (apart(h, a) < 90) a = [usable(okHex(away.alt)), "5f6b85", "b3541e"].find((c) => c && apart(h, c) >= 90) ?? "5f6b85";
   return { home: "#" + h, away: "#" + a, onHome: inkOn(h), onAway: inkOn(a) };
 }
-export const inkOn = (h: string) => (lum(h.replace("#", "")) > 0.36 ? "#141a33" : "#ffffff");
+export const inkOn = (h: string) => (lum(h.replace("#", "")) > 0.36 ? "#0c0d0f" : "#ffffff");
 
 // ---------- lineup lab ----------
 /** Mirrors hoops/lineups.py fit_vector. fit = [ast, orb, drb, blk, threes, three pct] */

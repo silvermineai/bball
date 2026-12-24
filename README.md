@@ -15,6 +15,7 @@ There are no play-by-play pages, and no play-by-play is stored in the app. The d
 ```bash
 uv sync
 scripts/install-mac.sh             # build, start at login, refresh every 3 hours, serve on Tailscale
+scripts/web.sh                     # after changing the site: rebuild and restart it
 scripts/hoops-url.sh               # print the private address
 scripts/mobile.sh                  # phone app: scan the code with Expo Go (phone must be on Tailscale)
 scripts/install-mac.sh uninstall   # stop everything above
@@ -47,6 +48,8 @@ Vegas is still a little closer, and the model is not a way to beat the spread. T
 - **Lineups**: fit on games through December 4, then checked on later games. Groups the model preferred did about 2.6 points per 100 possessions better (range 0.9 to 4.4). Trust the order more than the exact number.
 
 Data comes from [SportsDataverse](https://github.com/sportsdataverse) releases (CC BY 4.0), including DraftKings lines.
+
+School logos and player photos come from ESPN's image server. Each is fetched once, shrunk and kept in `data/img/`, which is not committed. They belong to their owners: check the rights before making the site public.
 
 GitHub Actions is turned off for this repository. Nothing here deploys to Cloudflare.
 

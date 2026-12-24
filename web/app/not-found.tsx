@@ -1,2 +1,2 @@
 import Link from "next/link";
-export default function NotFound() { return <div className="rounded-xl bg-card p-8"><h1 className="wide text-3xl">Nothing here</h1><p className="mt-2">That game, team or player isn’t in this season’s data. <Link prefetch={false} href="/" className="font-semibold text-key underline">See the games</Link></p></div>; }
+export default function NotFound() { return <div className="wrap py-20"><h1 className="display text-7xl md:text-9xl">Out of bounds</h1><p className="mt-4 text-lg text-soft">That game, team or player isn’t in this season’s data.</p><Link prefetch={false} href="/" className="mt-6 inline-flex h-12 items-center rounded-full bg-ink px-6 font-semibold text-floor">See the scores</Link></div>; }
