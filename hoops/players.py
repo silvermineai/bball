@@ -55,16 +55,27 @@ def train():
     S = sources.SEASON
     now, last, older = box(S), box(S - 1), box(S - 2)
     tr, Xtr = _features(last, older)
-    te, Xte = _features(now, last)
     model = {s: Ridge(50.0).fit(Xtr, tr[s].to_numpy()) for s in STATS}
+    report = check(model, now, last)
+    return {"box": now, "projection": project(model, now, last), "report": report, "model": model}
+
+
+def project(model, now, last) -> dict[int, list]:
+    """The next game's minutes, points, rebounds and assists for everyone with three games."""
+    nxt, X = _features(now, last, future=True)
+    k = (nxt["date"].dt.year() == 2100).to_numpy()
+    line = np.c_[[np.maximum(model[s].predict(X[k]), 0) for s in STATS]].T.round(1)
+    return dict(zip(nxt.filter(pl.Series(k))["player"].to_list(), line.tolist()))
+
+
+def check(model, now, last) -> dict:
+    """Average miss for rotation players, beside the two numbers a coach would otherwise use."""
+    te, X = _features(now, last)
     rot = te["s_min"].to_numpy() >= 15
     report = {"test_games": int(rot.sum())}
     for s in STATS:
-        y = te[s].to_numpy()[rot]
+        y, guess = te[s].to_numpy()[rot], model[s].predict(X)
         mae = lambda v: float(np.abs(v[rot] - y).mean())
-        report[s] = {"model": mae(model[s].predict(Xte)), "season_average": mae(te[f"s_{s}"].to_numpy()), "last_five": mae(te[f"f_{s}"].to_numpy()),
-                     "half80": float(np.quantile(np.abs(model[s].predict(Xte)[rot] - y), .8))}
-    nxt, Xn = _features(now, last, future=True)
-    k = (nxt["date"].dt.year() == 2100).to_numpy()
-    proj = np.c_[[np.maximum(model[s].predict(Xn[k]), 0) for s in STATS]].T.round(1)
-    return {"box": now, "projection": dict(zip(nxt.filter(pl.Series(k))["player"].to_list(), proj.tolist())), "report": report}
+        report[s] = {"model": mae(guess), "season_average": mae(te[f"s_{s}"].to_numpy()), "last_five": mae(te[f"f_{s}"].to_numpy()),
+                     "half80": float(np.quantile(np.abs(guess[rot] - y), .8))}
+    return report

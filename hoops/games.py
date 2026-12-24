@@ -82,13 +82,14 @@ def d1_teams(season: int) -> list[int]:
     return sorted(n.filter(pl.col("count") >= 15)[n.columns[0]].to_list())
 
 
-def ratings_by_day(season: int, prior: dict[int, tuple] | None, p=PARAMS):
+def ratings_by_day(season: int, prior: dict[int, tuple] | None, p=PARAMS, g=None, teams=None):
     """Yield (date, offense, defense, tempo, home edge, base, base tempo) known that morning.
 
     Defense is points allowed above average, so lower is better.
+    Division I by default; lower.py passes its own games and teams.
     """
-    g = load(season)
-    teams = d1_teams(season)
+    g = load(season) if g is None else g
+    teams = d1_teams(season) if teams is None else teams
     index = {t: i + 1 for i, t in enumerate(teams)}
     n = len(teams) + 1
     u = g.filter("usable")

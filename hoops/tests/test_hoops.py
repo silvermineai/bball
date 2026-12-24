@@ -7,7 +7,7 @@ import numpy as np
 import polars as pl
 import pytest
 
-from hoops import games, lineups, market, shots, store
+from hoops import games, lineups, lower, market, ncaa, shots, store
 
 
 def ratings_on(season, day):
@@ -53,8 +53,48 @@ def test_names_match_across_sources():
 def test_store_is_small_and_has_no_event_tables():
     db = sqlite3.connect(store.DB)
     tables = {r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'")}
-    assert tables == {"meta", "teams", "games", "players", "player_games", "units"}
-    assert store.DB.stat().st_size < 20e6
-    # every D-I vs D-I game has a prediction
+    assert tables == {"meta", "teams", "games", "players", "player_games", "units", "shot_maps"}
+    assert store.DB.stat().st_size < 60e6
+    # every game inside a division has a prediction
     assert db.execute("""SELECT count(*) FROM games g JOIN teams h ON h.id=g.home JOIN teams a ON a.id=g.away
-                         WHERE h.d1 AND a.d1 AND g.model IS NULL""").fetchone()[0] == 0
+                         WHERE h.div>0 AND h.div=a.div AND g.model IS NULL""").fetchone()[0] == 0
+    assert [r[0] for r in db.execute("SELECT count(*) > 280 FROM teams WHERE div>0 GROUP BY div ORDER BY div")] == [1, 1, 1]
+    # skills are out of 100 and measured inside each division
+    for d in (1, 2, 3):
+        top, low = db.execute("""SELECT max(json_extract(p.data,'$.skill[0]')), min(json_extract(p.data,'$.skill[0]')) FROM players p JOIN teams t ON t.id=p.team WHERE t.div=?""", (d,)).fetchone()
+        assert (top, low) == (100, 0)
+
+
+def season(bump=0):
+    """Twenty teams, ten weeks. `bump` changes only the final week's scores."""
+    rows, r = [], np.random.default_rng(1)
+    for w in range(10):
+        order = r.permutation(20)
+        for k in range(10):
+            rows.append((w * 10 + k, dt.date(2026, 11, 1) + dt.timedelta(7 * w), f"t{order[k]}", f"t{order[k + 10]}", int(70 + r.integers(-9, 9)) + (bump if w == 9 else 0), 68, "F"))
+    return pl.DataFrame(rows, schema=["id", "date", "home", "away", "hs", "as_", "state"], orient="row")
+
+
+def test_lower_division_predictions_only_use_earlier_games():
+    div = {f"t{i}": 2 for i in range(20)}
+    a, end_a = lower.walk(2027, season(), div, lower.START)
+    b, end_b = lower.walk(2027, season(40), div, lower.START)
+    assert np.array_equal(a["r_margin"], b["r_margin"])  # the last week's results never reach its own predictions
+    assert end_a["teams"] != end_b["teams"]              # but they do move the ratings afterward
+
+
+def test_box_lines_and_player_names():
+    side = lambda i, *p: {"teamId": i, "playerStats": [dict(firstName=f, lastName=l, minutesPlayed=m, points=x, starter=True, number=3) for f, l, m, x in p]}
+    box = {"teams": [{"teamId": "7", "seoname": "a", "color": "#ABCDEF"}, {"teamId": "8", "seoname": "b"}],
+           "teamBoxscore": [side(7, ("J.D.", "Smith Jr.", "31:30", "12"), ("", "TEAM", "0", "2")), side(8)]}
+    teams, lines = ncaa.parse_box(box)
+    assert teams[0][3] == "abcdef" and len(lines) == 1 and lines[0][6:8] == (31.5, 12.0)
+    assert ncaa.parse_box({"teams": box["teams"], "teamBoxscore": [side(7), side(8)]}) is None
+    assert ncaa.player_key("J.D. Smith Jr.") == ncaa.player_key("JD Smith") == "jd smith"
+    assert ncaa.PLAYER_BASE < ncaa.player_id(1, "jd smith") < 2 ** 53
+
+
+def test_hexagons_find_the_nearest_centre():
+    r = np.random.default_rng(3); x, y = r.uniform(-25, 25, 500), r.uniform(-5.25, 30, 500)
+    at = shots._centres(shots._hexes(x, y)) - [25, 5.25]
+    assert np.hypot(at[:, 0] - x, at[:, 1] - y).max() <= shots.HEX_W / 3 ** 0.5 + 1e-9

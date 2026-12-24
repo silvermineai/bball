@@ -1,14 +1,16 @@
 # Hoops
 
-Men's college basketball picks, matchups and scouting for coaches and fans. It runs on one Mac and is reachable only over Tailscale. A phone app uses the same data.
+Men's college basketball picks, matchups and scouting for coaches and fans, across NCAA Divisions I, II and III. It runs on one Mac and is reachable only over Tailscale. A phone app uses the same data.
 
 - **Games**: every game on the schedule with a predicted score, a win chance and the DraftKings line. Pick winners, build a streak and see how you do against the model.
 - **Matchup**: where each team has the edge, who to guard, projected player lines and a clock that moves the win chance.
 - **Next shot**: where each player is likely to shoot from next, given the shot clock, score and last shot.
+- **Heat map**: every shot in two-foot hexagons, for this season and up to five earlier ones (Division I).
+- **Skill set**: six skills on a radar, each out of 100 against rotation players in the same division.
 - **Lineup lab**: which five to put on the floor, with an estimate for groups that have never played together.
 - **Vs Vegas**: how the model has done against the closing line, week by week.
 
-There are no play-by-play pages, and no play-by-play is stored in the app. The database holds summaries only: teams, games, player-game lines and lineup estimates, about 7 MB in all.
+There are no play-by-play pages, and no play-by-play is stored in the app. The database holds summaries only: teams, games, player-game lines, shot counts per area of the floor and lineup estimates, about 20 MB in all.
 
 ## Run it
 
@@ -47,9 +49,20 @@ Vegas is still a little closer, and the model is not a way to beat the spread. T
 - **Next shot**: names the right spot, out of eight, 33% of the time. Always guessing the most common spot gets 27%.
 - **Lineups**: fit on games through December 4, then checked on later games. Groups the model preferred did about 2.6 points per 100 possessions better (range 0.9 to 4.4). Trust the order more than the exact number.
 
-Data comes from [SportsDataverse](https://github.com/sportsdataverse) releases (CC BY 4.0), including DraftKings lines.
+### Divisions II and III
 
-School logos and player photos come from ESPN's image server. Each is fetched once, shrunk and kept in `data/img/`, which is not committed. They belong to their owners: check the rights before making the site public.
+These ratings use final scores only, because that is all past seasons have. Settings were chosen on 2025–26, and this season is the test. Sportsbooks post no lines here, so the comparison is with always taking the home team.
+
+| 2026–27 through December 23 | Games | Winners picked | Home team won | Average miss |
+|---|---:|---:|---:|---:|
+| Division II | 1,524 | 69.3% | 57.2% | 9.9 |
+| Division III | 1,967 | 72.6% | 56.5% | 10.4 |
+
+What these divisions do not have: player photos, heights, shot locations, lineups, or betting lines. The feed has no player ids either, so a player is a name on a team and does not carry over a transfer. NCAA.com publishes no player stats for 15 schools that recently joined. NAIA schools appear only as opponents.
+
+Data comes from [SportsDataverse](https://github.com/sportsdataverse) releases (CC BY 4.0), including DraftKings lines. Division II and III schedules and box scores come from the data service behind NCAA.com's scoreboard (`hoops/ncaa.py`). It is not a documented API and could change without notice; if it does, Division I keeps refreshing on its own.
+
+School logos and player photos come from ESPN's image server, and Division II and III logos from NCAA.com. Each is fetched once, shrunk and kept in `data/img/`, which is not committed. They belong to their owners: check the rights before making the site public.
 
 GitHub Actions is turned off for this repository. Nothing here deploys to Cloudflare.
 

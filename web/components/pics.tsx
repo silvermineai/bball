@@ -10,6 +10,8 @@ export function Face({ id, color, size = 40 }: { id: number; color?: string; siz
   return <span className="relative inline-block shrink-0 overflow-hidden rounded-full" style={{ ...px(size), background: color ? `color-mix(in oklab, #${color} 24%, var(--line))` : "var(--line)" }}>
     <img src={`/img/face/${id}`} alt="" loading="lazy" decoding="async" className="absolute bottom-0 left-1/2 h-[96%] max-w-none -translate-x-1/2" /></span>;
 }
+/** Photos only exist for Division I. Ids from hoops/ncaa.py start at a trillion. */
+export const hasPhoto = (id: number) => id < 1e12;
 /** Large player photo with the background removed. */
-export const Cutout = ({ id, className = "" }: { id: number; className?: string }) => <img src={`/img/cut/${id}`} alt="" width={600} height={436} className={`pointer-events-none max-w-none object-contain object-bottom ${className}`} />;
+export const Cutout = ({ id, className = "" }: { id: number; className?: string }) => !hasPhoto(id) ? null : <img src={`/img/cut/${id}`} alt="" width={600} height={436} className={`pointer-events-none max-w-none object-contain object-bottom ${className}`} />;
 export const BigLogo = ({ id, className = "" }: { id: number; className?: string }) => <img src={`/img/big/${id}`} alt="" width={500} height={500} className={`pointer-events-none max-w-none object-contain ${className}`} />;

@@ -34,6 +34,11 @@ body { background: var(--floor); color: var(--ink); font-variant-numeric: tabula
 /* School colours as bars. Navy and black need a lift to show up in dark mode. */
 .bar { background: var(--c); }
 @media (prefers-color-scheme: dark) { .bar { background: color-mix(in oklab, var(--c) 72%, white); } }
+/* The same colours as lines and shapes. */
+.school { color: var(--c); }
+@media (prefers-color-scheme: dark) { .school { color: color-mix(in oklab, var(--c) 58%, white); } }
+.radar { animation: radar .5s cubic-bezier(.2, .8, .2, 1) both; transform-origin: 0 0; }
+@keyframes radar { from { transform: scale(.4); opacity: 0; } }
 .quiet::-webkit-scrollbar { display: none; }
 .quiet { scrollbar-width: none; }
 :focus-visible { outline: 3px solid var(--vegas); outline-offset: 2px; border-radius: 4px; }

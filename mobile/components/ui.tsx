@@ -1,3 +1,5 @@
+import { DIVISIONS } from "@shared/core";
+import { setDivision, useDivision } from "@/lib/api";
 import { useRouter } from "expo-router";
 import type { ReactNode } from "react";
 import { ActivityIndicator, Pressable, RefreshControl, ScrollView, Text, View, type StyleProp, type TextStyle, type ViewStyle } from "react-native";
@@ -18,6 +20,8 @@ export function Chip({ on, onPress, children }: { on: boolean; onPress: () => vo
   return <Pressable accessibilityRole="button" accessibilityState={{ selected: on }} onPress={onPress} style={({ pressed }) => ({ minHeight: 44, justifyContent: "center", paddingHorizontal: 16, borderRadius: 22, backgroundColor: on ? c.key : c.card, opacity: pressed ? 0.7 : 1 })}><Text style={{ fontFamily: font.bold, fontSize: 14, color: on ? c.floor : c.ink }}>{children}</Text></Pressable>;
 }
 export const Chips = ({ children }: { children: ReactNode }) => <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginHorizontal: -16 }} contentContainerStyle={{ gap: 8, paddingHorizontal: 16 }}>{children}</ScrollView>;
+/** Which division every screen shows. */
+export function Divisions() { const d = useDivision(); return <View style={{ flexDirection: "row", gap: 8 }}>{[1, 2, 3].map((n) => <Chip key={n} on={n === d} onPress={() => setDivision(n)}>{DIVISIONS[n]}</Chip>)}</View>; }
 export function Bar({ v, color }: { v: number; color?: string }) { const c = useTheme(); return <View style={{ flex: 1, height: 10, borderRadius: 5, backgroundColor: c.line, overflow: "hidden" }}><View style={{ width: `${Math.max(2, Math.min(100, v * 100))}%`, height: 10, backgroundColor: color ?? c.key }} /></View>; }
 export function Link({ to, children, label }: { to: `/${string}`; children: ReactNode; label?: string }) {
   const r = useRouter(), c = useTheme();

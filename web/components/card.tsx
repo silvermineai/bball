@@ -34,9 +34,9 @@ export function GameCard({ game: g }: { game: Game }) {
         <div className="relative mt-2.5 flex h-1.5 overflow-hidden rounded-full" aria-hidden><span className="bar" style={{ width: `${(1 - g.win!) * 100}%`, "--c": c.away } as React.CSSProperties} /><span className="bar ml-0.5 flex-1" style={{ "--c": c.home } as React.CSSProperties} /></div>
         <p className="mt-2.5 flex flex-wrap items-baseline gap-x-4 gap-y-0.5 text-xs text-soft">
           <span>Model <b className="text-ink">{spreadText(g.model!, g.home, g.away)}</b></span>
-          <span>{g.market === null ? "No line yet" : <>Vegas <b className="text-vegas">{spreadText(g.market, g.home, g.away)}</b></>}</span>
+          <span>{g.market === null ? (g.home.div > 1 ? "" : "No line yet") : <>Vegas <b className="text-vegas">{spreadText(g.market, g.home, g.away)}</b></>}</span>
           {gap >= 3 && <span className="ml-auto font-semibold text-ink">{gap.toFixed(1)} apart</span>}</p></>
-        : <p className="mt-2 text-xs text-soft">Not predicted: one team is outside Division I.</p>}
+        : <p className="mt-2 text-xs text-soft">{g.home.div && g.away.div ? "Not predicted: these teams play in different divisions." : "Not predicted: one team is outside the NCAA."}</p>}
       {p.error && <p role="alert" className="mt-1 text-sm text-bad">{p.error}</p>}
       <Link prefetch={false} href={`/game/${g.id}`} className="absolute inset-0 transition-shadow group-hover:shadow-[inset_0_-3px_0_var(--key)]" aria-label={`${g.away.name} ${g.neutral ? "versus" : "at"} ${g.home.name} matchup${known ? `, ${g.home.name} ${pct(g.win!)} to win` : ""}`} />
     </article>

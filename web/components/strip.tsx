@@ -13,8 +13,8 @@ const Cell = ({ g }: { g: Game }) => (
 );
 const Day = ({ d, label }: { d: string; label: string }) => <Link prefetch={false} href={`/?date=${d}`} className="flex w-19 shrink-0 flex-col justify-center border-r border-white/15 px-3 text-xs text-white hover:bg-white/10"><b>{label}</b><span className="text-white/60">{dayText(d).replace(/^\w+, /, "")}</span></Link>;
 /** Score strip across the top of every page. */
-export function Strip() {
-  const s = strip();
+export function Strip({ div }: { div: number }) {
+  const s = strip(div);
   return <nav aria-label="Scores" className="border-b border-white/15 bg-black"><div className="quiet flex h-19 overflow-x-auto">
     {s.last.games.length > 0 && <><Day d={s.last.date} label="Scores" />{s.last.games.map((g) => <Cell key={g.id} g={g} />)}</>}
     {s.next.games.length > 0 && <><Day d={s.next.date} label="Next up" />{s.next.games.map((g) => <Cell key={g.id} g={g} />)}</>}

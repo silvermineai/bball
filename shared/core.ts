@@ -1,13 +1,17 @@
 // Types and math used by both the web app and the phone app. No dependencies.
 
 export type Team = {
-  id: number; name: string; abbr: string; mascot: string; color: string; alt: string; conf: string | null; d1: boolean;
+  id: number; name: string; abbr: string; mascot: string; color: string; alt: string; conf: string | null;
+  /** 1, 2 or 3; 0 for schools outside the NCAA */
+  div: number;
   w: number; l: number; cw: number; cl: number; rank: number | null; em: number | null;
 };
-/** value and national rank (1 is best) */
+/** value and rank in the division (1 is best) */
 export type Factor = [number, number];
 export type TeamDetail = Team & {
   off: number; def: number; tempo: number;
+  /** teams in the division */
+  of: number;
   ff: { o: Factor[]; d: Factor[] } | null;
   /** log ratio of shots allowed at each spot versus the league */
   allow: number[] | null;
@@ -29,11 +33,14 @@ export type Shots = { att: number[]; made: number[]; share: number[]; fg: number
 export type Player = {
   id: number; team: number; name: string; pos: string; cls: string | null; ht: string | null; jersey: string | null;
   g: number; mpg: number; ppg: number; ovr: number | null;
-  imp: number; val: number; proj: [number, number, number, number] | null; gs: number;
+  /** points per 100 possessions; only known where lineups are recorded, which is Division I */
+  imp: number | null; val: number; proj: [number, number, number, number] | null; gs: number;
   pg: { reb: number; ast: number; stl: number; blk: number; tov: number };
   /** fgm fga tpm tpa ftm fta */
   sh: number[]; skill: number[] | null; shots: Shots | null; fit: number[] | null;
 };
+/** One season on the floor. season 0 is every season together. hex = [cell, tries, make rate against the league in points of a percent] */
+export type ShotMap = { season: number; att: number[]; made: number[]; league: number[]; hex: [number, number, number][] };
 export type Unit = { kind: "best" | "used"; players: number[]; proj: number; net: number | null; poss: number };
 export type LineupModel = { centre: number; fitCoef: number[] };
 export type ShotModel = { coef: number[][]; intercept: number[]; points: number[] };
@@ -48,6 +55,8 @@ export type Line = {
 };
 
 export const SKILLS = ["Scoring", "Shooting", "Finishing", "Passing", "Rebounding", "Defense"];
+export const DIVISIONS: Record<number, string> = { 1: "Division I", 2: "Division II", 3: "Division III" };
+export const seasonName = (s: number) => (s ? `${s - 1}–${String(s).slice(2)}` : "All seasons");
 export const SPOTS = ["At the rim", "In the paint", "Midrange", "Left corner", "Right corner", "Left wing", "Top of the key", "Right wing"];
 export const FACTORS = ["Shooting", "Turnovers", "Offensive boards", "Free throws", "Threes taken"];
 
@@ -144,6 +153,21 @@ export const SPOT_PATHS = [
 ];
 export const SPOT_LABELS: [number, number][] = [[0, 1.5], [0, 10.7], [-14.8, 7.5], [-23.3, -0.4], [23.3, -0.4], [-18, 19.5], [0, 26], [18, 19.5]];
 
+/** Hexagon grid, two feet across. Mirrors _hexes in hoops/shots.py. */
+export const hexAt = (i: number): [number, number] => { const r = Math.floor(i / 64), c = i % 64; return [c * 2 + (r % 2) - 25, r * Math.sqrt(3) - 5.25]; };
+export const hexPath = (i: number, size: number) => { const [x, y] = hexAt(i), k = (2 / Math.sqrt(3)) * size; return `M${[0, 1, 2, 3, 4, 5].map((n) => `${(x + k * Math.sin((n * Math.PI) / 3)).toFixed(2)},${(y + k * Math.cos((n * Math.PI) / 3)).toFixed(2)}`).join("L")}Z`; };
+/** Tries set the size. Anything at or above the player's busiest areas fills its cell. */
+export function hexSizes(m: ShotMap) { const n = m.hex.map((h) => h[1]).sort((a, b) => a - b), full = Math.max(3, n[Math.floor(n.length * 0.93)] ?? 1); return (v: number) => Math.min(0.95, 0.34 + 0.61 * Math.sqrt(v / full)); }
+/** Hot where the player beats the league from there, cold where they trail it, pale in between. */
+export const HEAT = ["#3f6f9f", "#8fb0cd", "#c9ccd1", "#f0908f", "#d6001c"];
+export const heat = (d: number) => HEAT[d <= -6 ? 0 : d <= -2 ? 1 : d < 2 ? 2 : d < 6 ? 3 : 4];
+export const ARC_PATH = `M-${T.corner},${T.base}V${T.breakY}A${T.arc},${T.arc} 0 0 0 ${T.corner},${T.breakY}V${T.base}`;
+
+// ---------- radar ----------
+/** Corner n of a radar with the given number of sides, first corner at the top. */
+export const radarPoint = (n: number, sides: number, r: number): [number, number] => { const a = (n / sides) * 2 * Math.PI; return [r * Math.sin(a), -r * Math.cos(a)]; };
+export const radarPath = (values: number[], r: number) => `M${values.map((v, i) => radarPoint(i, values.length, (Math.max(v, 2) / 100) * r).map((c) => c.toFixed(1)).join()).join("L")}Z`;
+
 // ---------- matchup ----------
 export type LeagueBase = { base: number; edge: number; tempo: number };
 /** Next-game stat line, nudged for this opponent's defense and the expected pace. */
@@ -157,7 +181,7 @@ export function projectLine(p: Player, opp: TeamDetail, own: TeamDetail, lg: Lea
 export type Note = { title: string; body: string };
 /** The scouting report: the three or four things that should shape practice this week. */
 export function gamePlan(me: TeamDetail, opp: TeamDetail, oppPlayers: Player[], shot: ShotModel): Note[] {
-  const out: (Note & { w: number })[] = [], n = 365;
+  const out: (Note & { w: number })[] = [], n = 365, scale = n / me.of; // cut-offs below are written for 365 teams
   if (me.ff && opp.ff) {
     const verbs: [string, string][] = [
       ["Hunt good looks", "They defend shots poorly"], ["Pressure them", "They cough it up"], ["Crash the glass", "They give up second chances"],
@@ -165,15 +189,15 @@ export function gamePlan(me: TeamDetail, opp: TeamDetail, oppPlayers: Player[], 
     me.ff.o.forEach(([v, r], i) => {
       if (i === 1) return;
       const [dv, dr] = opp.ff!.d[i];
-      const edge = dr - r;
-      if (r <= 140 && dr >= 200) out.push({ w: edge, title: verbs[i][0], body: `You rank ${ordinal(r)} in ${FACTORS[i].toLowerCase()} (${v}) and they rank ${ordinal(dr)} at stopping it (${dv} allowed).` });
+      const edge = (dr - r) * scale;
+      if (r * scale <= 140 && dr * scale >= 200) out.push({ w: edge, title: verbs[i][0], body: `You rank ${ordinal(r)} in ${FACTORS[i].toLowerCase()} (${v}) and they rank ${ordinal(dr)} at stopping it (${dv} allowed).` });
     });
     const [tv, tr] = opp.ff.o[1], [fv, fr] = me.ff.d[1];
-    if (tr >= 200 && fr <= 180) out.push({ w: tr - fr, title: "Pressure the ball", body: `They turn it over on ${tv}% of trips (${ordinal(tr)}). You force ${fv}% (${ordinal(fr)}).` });
+    if (tr * scale >= 200 && fr * scale <= 180) out.push({ w: (tr - fr) * scale, title: "Pressure the ball", body: `They turn it over on ${tv}% of trips (${ordinal(tr)}). You force ${fv}% (${ordinal(fr)}).` });
     const [ov, or] = opp.ff.o[2], [dv, dr] = me.ff.d[2];
-    if (or <= 100 && dr >= 150) out.push({ w: n - or + dr - 150, title: "Box out", body: `They rebound ${ov}% of their misses (${ordinal(or)}) and you allow ${dv}% (${ordinal(dr)}).` });
+    if (or * scale <= 100 && dr * scale >= 150) out.push({ w: n + (dr - or) * scale - 150, title: "Box out", body: `They rebound ${ov}% of their misses (${ordinal(or)}) and you allow ${dv}% (${ordinal(dr)}).` });
     const [mv, mr] = me.ff.o[1], [pv, pr] = opp.ff.d[1];
-    if (mr >= 200 && pr <= 120) out.push({ w: mr - pr, title: "Protect the ball", body: `You lose it on ${mv}% of trips (${ordinal(mr)}) and they force ${pv}% (${ordinal(pr)}).` });
+    if (mr * scale >= 200 && pr * scale <= 120) out.push({ w: (mr - pr) * scale, title: "Protect the ball", body: `You lose it on ${mv}% of trips (${ordinal(mr)}) and they force ${pv}% (${ordinal(pr)}).` });
   }
   const star = oppPlayers.filter((p) => p.shots && p.proj && p.proj[0] >= 18).sort((a, b) => b.proj![1] - a.proj![1])[0];
   if (star?.shots) {

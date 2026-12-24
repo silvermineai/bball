@@ -10,7 +10,7 @@ import { T } from "./ui";
 export function Tug({ game: g, big, onProfile }: { game: Game; big?: boolean; onProfile?: (p: Profile) => void }) {
   const [pick, setPick] = useState<Pick | null>(g.pick), [error, setError] = useState("");
   useEffect(() => setPick(g.pick), [g.pick?.side, g.pick?.won]);
-  if (g.win === null) return <T tone="soft" size={14}>No prediction. One of these teams is outside Division I.</T>;
+  if (g.win === null) return <T tone="soft" size={14}>No prediction. These teams play at different levels.</T>;
   const c = duel(g.home, g.away), locked = started(g), away = 1 - g.win, share = Math.min(0.78, Math.max(0.22, away)), chance = g.marketWin ?? g.win, h = big ? 84 : 58;
   async function choose(side: Side) {
     const next = pick?.side === side ? null : side, before = pick;

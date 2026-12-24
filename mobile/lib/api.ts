@@ -1,5 +1,5 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { Game, LeagueBase, Line, LineupModel, Pick, Player, Profile, ShotModel, Side, Team, TeamDetail, Unit } from "@shared/core";
 
 export type Day = { date: string; games: Game[]; previous: string | null; next: string | null; profile: Profile };
@@ -12,7 +12,13 @@ export type TeamRow = Team & { off: number; def: number; tempo: number };
 // Set by scripts/mobile.sh from this machine's tailnet name; can be changed in Settings.
 let base = process.env.EXPO_PUBLIC_HOOPS_URL ?? "";
 export const server = () => base;
-export async function loadServer() { base = (await AsyncStorage.getItem("server")) ?? base; }
+export async function loadServer() { base = (await AsyncStorage.getItem("server")) ?? base; div = Number(await AsyncStorage.getItem("div")) || 1; }
+
+// Division I, II or III, shared by every screen and remembered on the phone.
+let div = 1;
+const watchers = new Set<() => void>();
+export const setDivision = (d: number) => { div = d; watchers.forEach((f) => f()); AsyncStorage.setItem("div", String(d)).catch(() => {}); };
+export const useDivision = () => useSyncExternalStore((f) => { watchers.add(f); return () => { watchers.delete(f); }; }, () => div, () => div);
 export async function saveServer(url: string) {
   const clean = url.trim().replace(/\/+$/, "");
   await fetch(`${clean}/api/search?q=a`).then((r) => { if (!r.ok) throw new Error(); });

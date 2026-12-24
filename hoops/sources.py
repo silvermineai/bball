@@ -33,6 +33,7 @@ FILES = {
     "mbb_player_value": "mbb_player_value",
     "event_odds": "espn_mbb_event_odds",
 }
+MAPS = range(SEASON - 5, SEASON + 1)  # shot maps go back as far as a current player could
 # Player-level NCAA files feed the shot and lineup models, which need less history.
 RECENT = {k for k in FILES if k.startswith("ncaa_") or "crosswalk" in k}
 
@@ -85,7 +86,9 @@ def refresh() -> list[str]:
     """Current season always re-checked; finished seasons downloaded once."""
     changed = []
     for name, tag in FILES.items():
-        if name == "event_odds":
+        if name in ("ncaa_mbb_shots", "mbb_player_crosswalk"):
+            seasons = MAPS
+        elif name == "event_odds":
             seasons = [SEASON]
         elif name in RECENT:
             seasons = range(SEASON - 2, SEASON + 1)

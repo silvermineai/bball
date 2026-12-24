@@ -1,7 +1,7 @@
 """Build the one small SQLite file the apps read.
 
-Kept: teams, games, players, player-game box lines, and the units worth talking
-about. Not kept: play-by-play, individual shots, lineup stints, odds history.
+Kept: teams, games, players, player-game box lines, shot counts per spot on the
+floor, and the units worth talking about. Not kept: play-by-play, individual shots, lineup stints, odds history.
 """
 
 from __future__ import annotations
@@ -15,7 +15,7 @@ import time
 import numpy as np
 import polars as pl
 
-from . import games, lineups, market, players, shots, sources
+from . import games, lineups, lower, market, players, rate, shots, sources
 
 DB = sources.ROOT / "data/hoops.sqlite3"
 S = sources.SEASON
@@ -26,7 +26,7 @@ LINEUP_SCALE = 0.6
 
 SCHEMA = """
 CREATE TABLE meta(key TEXT PRIMARY KEY, json TEXT NOT NULL) WITHOUT ROWID;
-CREATE TABLE teams(id INTEGER PRIMARY KEY, name TEXT NOT NULL, abbr TEXT, mascot TEXT, color TEXT, alt TEXT, conf TEXT, d1 INTEGER NOT NULL,
+CREATE TABLE teams(id INTEGER PRIMARY KEY, name TEXT NOT NULL, abbr TEXT, mascot TEXT, color TEXT, alt TEXT, conf TEXT, div INTEGER NOT NULL, slug TEXT,
   w INTEGER, l INTEGER, cw INTEGER, cl INTEGER, rank INTEGER, em REAL, data TEXT);
 CREATE TABLE games(id INTEGER PRIMARY KEY, date TEXT NOT NULL, tip TEXT, tbd INTEGER, home INTEGER NOT NULL, away INTEGER NOT NULL, neutral INTEGER, conf INTEGER,
   final INTEGER, hs INTEGER, as_ INTEGER, model REAL, total REAL, win REAL, live INTEGER, made_at TEXT, market REAL, market_open REAL, total_line REAL, market_win REAL,
@@ -40,15 +40,9 @@ CREATE INDEX players_ovr ON players(ovr DESC);
 CREATE TABLE player_games(player INTEGER, game INTEGER, team INTEGER, starter INTEGER, min INTEGER, pts INTEGER, reb INTEGER, ast INTEGER, stl INTEGER, blk INTEGER, tov INTEGER,
   fgm INTEGER, fga INTEGER, tpm INTEGER, tpa INTEGER, ftm INTEGER, fta INTEGER, PRIMARY KEY(player, game)) WITHOUT ROWID;
 CREATE INDEX pg_game ON player_games(game);
+CREATE TABLE shot_maps(player INTEGER, season INTEGER, att TEXT, made TEXT, hexes BLOB, PRIMARY KEY(player, season)) WITHOUT ROWID;
 CREATE TABLE units(team INTEGER, kind TEXT, n INTEGER, p TEXT, proj REAL, net REAL, poss INTEGER, PRIMARY KEY(team, kind, n)) WITHOUT ROWID;
 """
-
-
-def _pct(x, exact=False):
-    """Percentile 0-99 among the values given."""
-    x = np.asarray(x, float)
-    p = np.argsort(np.argsort(x)) / max(len(x) - 1, 1) * 99
-    return p if exact else p.round().astype(int)
 
 
 def _clean(v):
@@ -161,7 +155,7 @@ def build(log=print) -> dict:
     idx = [t for t in ratings["teams"] if t]
     em = {t: ratings["teams"][t][0] - ratings["teams"][t][1] for t in idx}
     rank = {t: i + 1 for i, t in enumerate(sorted(idx, key=lambda t: -em[t]))}
-    ff = _four_factors(games.load(S))
+    ff = rate.four_factors(games.load(S), games.d1_teams(S))
     allowed = shots.team_allowed(shot)
     team_rows = []
     for r in names.iter_rows(named=True):
@@ -169,8 +163,8 @@ def build(log=print) -> dict:
         data = None
         if d1:
             o, d, q = ratings["teams"][t]
-            data = json.dumps({"off": round(o, 2), "def": round(d, 2), "tempo": round(q, 2), "ff": ff.get(t), "allow": allowed.get(t)}, separators=(",", ":"))
-        team_rows.append((t, r["name"], r["abbr"], r["mascot"], r["color"], r["alt"], conf.get(t), int(d1), *w, rank.get(t), em.get(t), data))
+            data = json.dumps({"off": round(o, 2), "def": round(d, 2), "tempo": round(q, 2), "ff": ff.get(t), "of": len(idx), "allow": allowed.get(t)}, separators=(",", ":"))
+        team_rows.append((t, r["name"], r["abbr"], r["mascot"], r["color"], r["alt"], conf.get(t), int(d1), None, *w, rank.get(t), em.get(t), data))
 
     # ---- players ----
     b = proj["box"].filter(pl.col("team").is_in(idx))
@@ -190,11 +184,8 @@ def build(log=print) -> dict:
         avg[t] = sum(m * x for m, x in v) / sum(m for m, _ in v)
     impact = {p: em[team_of[p]] / 5 + value.get(p, 0) - avg[team_of[p]] for p in a}
     regular = [p for p, r in a.items() if r["g"] >= 4 and r["min"] / r["g"] >= 12]
-    skill = _skills(a, regular)
-    # Rating: half what the player produces, half how strong their minutes make the team.
-    # Impact alone would rate every reserve on a great team above most stars.
-    blend = _pct([value.get(p, 0) for p in regular], True) + _pct([impact[p] for p in regular], True)
-    ovr = dict(zip(regular, (60 + 39 * (_pct(blend, True) / 99) ** 3).round().astype(int)))
+    skill = rate.skills(a, regular)
+    ovr = dict(zip(regular, rate.overall([value.get(p, 0) for p in regular], [impact[p] for p in regular])))
     player_rows = []
     for p, r in a.items():
         n, g = names_[p], r["g"]
@@ -208,6 +199,7 @@ def build(log=print) -> dict:
     order = ["min", "pts", "reb", "ast", "stl", "blk", "tov", "fgm", "fga", "tpm", "tpa", "ftm", "fta"]
     pg_rows = [(p, g, t, s, *map(int, v)) for p, g, t, s, *v in b.select("player", "game", "team", "starter", *order).iter_rows()]
 
+    log("shot maps"); maps, spot_league = shots.maps({r[0] for r in player_rows})
     unit_rows, centre = _units(line, b, idx, {r[0]: (r[3] or "G")[0] for r in player_rows})
     meta = {
         "season": S, "updated": stamp, "scores_through": str(max(d for *_x, d, _p, _m, _w, _l, _b in
@@ -222,8 +214,13 @@ def build(log=print) -> dict:
         "centre": centre, "players": proj["report"],
         "previous_model": {"season": 2026, "margin_mae": 10.39, "accuracy": 0.672},
     }
+    log("divisions II and III")
+    low = lower.build(rows, team_rows, old, stamp, proj["model"], log)
+    team_rows, rows = low["teams"], low["games"]
+    player_rows += low["players"]; pg_rows += low["player_games"]
+    meta |= {"lower": low["meta"], "shot_league": spot_league}
     log("writing")
-    _write({"teams": team_rows, "games": rows, "players": player_rows, "player_games": pg_rows, "units": unit_rows,
+    _write({"teams": team_rows, "games": rows, "players": player_rows, "player_games": pg_rows, "units": unit_rows, "shot_maps": maps,
             "meta": [(k, json.dumps(v, separators=(",", ":"), default=_clean)) for k, v in meta.items()]})
     counts = {"teams": len(team_rows), "games": len(rows), "players": len(player_rows), "player_games": len(pg_rows), "units": len(unit_rows)}
     log(f"done in {time.time()-t0:.0f}s: {counts}, {DB.stat().st_size/1e6:.1f} MB")
@@ -244,45 +241,6 @@ def _write(tables):
         raise ValueError(f"refusing to publish: {bad} impossible predictions")
     db.execute("ANALYZE"); db.commit(); db.execute("VACUUM"); db.close()
     tmp.replace(DB)
-
-
-def _four_factors(g):
-    """Offense and defense: shooting, turnovers, offensive boards, free throws, threes. Value and national rank."""
-    u = g.filter("usable"); parts = []
-    for me, op in (("home", "away"), ("away", "home")):
-        c = lambda s, k: pl.col(f"{s}_{k}")
-        parts.append(u.select(pl.col(me).alias("t"), "poss", *[c(s, k).alias(f"{tag}{k}") for s, tag in ((me, "o_"), (op, "d_")) for k in games.BOX]))
-    a = pl.concat(parts).group_by("t").agg(pl.all().sum())
-    out = {}
-    for tag, opp in (("o_", "d_"), ("d_", "o_")):
-        c = lambda k, z=tag: a[f"{z}{k}"].to_numpy()
-        fga = c("field_goals_attempted")
-        out[tag] = np.c_[100 * (c("field_goals_made") + .5 * c("three_point_field_goals_made")) / fga, 100 * c("turnovers") / a["poss"].to_numpy(),
-                         100 * c("offensive_rebounds") / (c("offensive_rebounds") + c("defensive_rebounds", opp)), 100 * c("free_throws_attempted") / fga,
-                         100 * c("three_point_field_goals_attempted") / fga]
-    d1 = np.isin(a["t"].to_numpy(), games.d1_teams(S))
-    good = {"o_": [1, -1, 1, 1, 1], "d_": [-1, 1, -1, -1, -1]}
-    res = {}
-    for tag, m in out.items():
-        for j in range(5):
-            v = np.where(d1, -good[tag][j] * m[:, j], np.inf)
-            rk = np.argsort(np.argsort(v)) + 1
-            for t, x, r, k in zip(a["t"], m[:, j], rk, d1):
-                if k:
-                    res.setdefault(t, {"o": [], "d": []})[tag[0]].append([round(float(x), 1), int(r)])
-    return res
-
-
-def _skills(a, regular):
-    """Six 0-99 skills, percentiles among rotation players."""
-    f = lambda k: np.array([a[p][k] for p in regular], float)
-    m = f("min"); per = lambda x: x / m * 40
-    use = f("fga") + .475 * f("fta")
-    cols = {"Scoring": per(f("pts")) + 40 * (f("pts") / np.maximum(use, 1) / 2 - .5), "Shooting": (f("tpm") + 10) / (f("tpa") + 30) * np.sqrt(per(f("tpa")) + .5),
-            "Finishing": (f("fgm") - f("tpm") + 15) / (f("fga") - f("tpa") + 30), "Passing": per(f("ast")) - .5 * per(f("tov")),
-            "Rebounding": per(f("reb")), "Defense": per(f("stl")) * 1.5 + per(f("blk")) * 1.2}
-    P = np.c_[[_pct(v) for v in cols.values()]].T
-    return {p: r.tolist() for p, r in zip(regular, P)}
 
 
 def _units(line, b, idx, pos):

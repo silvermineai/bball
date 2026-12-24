@@ -1,7 +1,7 @@
 """Where does this player's next shot come from, and does it go in?
 
 Individual shots are read to train and then thrown away; only per-player totals
-at eight spots are kept. Every feature uses games before the one being predicted
+at eight spots and on a two-foot hexagon grid are kept. Every feature uses games before the one being predicted
 plus what already happened to that shooter earlier in the same game.
 
 Trained on 2026, scored on 2027. The shipped model is a multinomial logit, so the
@@ -23,21 +23,25 @@ K = len(SPOTS)
 CONTEXT = ["first_shot", "last_made", "late_clock", "second_half", "hot"]
 
 
-def load(season: int) -> pl.DataFrame:
-    s = sources.read("ncaa_mbb_shots", season).drop_nulls(["shooter_player_id", "espn_game_id"])
+def _spot() -> pl.Expr:
+    """Which of the eight spots a shot came from."""
     x = pl.col("shot_x")
     side = pl.when(x < 0)
-    spot = (pl.when(pl.col("shot_zone") == "rim").then(0).when(pl.col("shot_zone") == "paint").then(1)
+    return (pl.when(pl.col("shot_zone") == "rim").then(0).when(pl.col("shot_zone") == "paint").then(1)
             .when(pl.col("shot_zone") == "mid").then(2)
             .when(pl.col("shot_zone") == "corner3").then(side.then(3).otherwise(4))
             .when(x < -8).then(5).when(x > 8).then(7).otherwise(6))
+
+
+def load(season: int) -> pl.DataFrame:
+    s = sources.read("ncaa_mbb_shots", season).drop_nulls(["shooter_player_id", "espn_game_id"])
     g = sources.read("mbb_schedule", season).select(
         pl.col("game_id").cast(pl.Int64), pl.col("game_date").cast(pl.Date).alias("date"),
         pl.col("home_id").cast(pl.Int64), pl.col("away_id").cast(pl.Int64)).unique("game_id")
     return (s.select(pl.col("espn_game_id").cast(pl.Int64).alias("game_id"),
                      pl.col("espn_team_id").cast(pl.Int64).alias("team"),
                      pl.col("shooter_player_id").cast(pl.Int64).alias("player"),
-                     spot.alias("spot"), "made", "period", "sec_left")
+                     _spot().alias("spot"), "made", "period", "sec_left")
             .join(g, on="game_id").with_columns(
                 opp=pl.when(pl.col("team") == pl.col("home_id")).then("away_id").otherwise("home_id"))
             .drop("home_id", "away_id")
@@ -180,3 +184,52 @@ def player_profiles(m) -> dict[int, dict]:
 def team_allowed(m) -> dict[int, list]:
     lg = m["state"]["league"] / m["state"]["league"].sum()
     return {t: np.log((a + 400 * lg) / (a.sum() + 400) / lg).round(4).tolist() for t, a in m["state"]["allowed"].items()}
+
+
+# ---------- hexagon maps ----------
+HEX_W, HEX_H, STRIDE = 2.0, 3 ** 0.5, 64  # feet between centres across and down; shared/core.ts mirrors these
+
+
+def _hexes(x, y):
+    """Nearest hexagon centre. Odd rows sit half a hexagon to the right."""
+    x, y = np.asarray(x, float) + 25, np.asarray(y, float) + 5.25
+    best, near = np.zeros(len(x), int), np.full(len(x), np.inf)
+    for r in (np.floor(y / HEX_H), np.floor(y / HEX_H) + 1):
+        shift = (r % 2) * HEX_W / 2
+        c = np.maximum(np.round((x - shift) / HEX_W), 0)
+        d = np.hypot(x - c * HEX_W - shift, y - r * HEX_H)
+        best = np.where(d < near, r * STRIDE + c, best).astype(int); near = np.minimum(near, d)
+    return best
+
+
+def _centres(h):
+    r, c = np.divmod(np.asarray(h), STRIDE)
+    return np.c_[c * HEX_W + (r % 2) * HEX_W / 2, r * HEX_H]
+
+
+def maps(wanted: set[int], reach=3.0, steady=8.0):
+    """(player, season, tries and makes per spot, packed hexagons) for this season's players.
+
+    Each hexagon holds its number of tries and how far the player's make rate around
+    there sits above or below the league's. One shot says nothing, so nearby shots
+    count too and thin areas are pulled toward zero.
+    """
+    rows, league = [], {}
+    for season in sources.MAPS:
+        s = sources.read("ncaa_mbb_shots", season, ["shot_x", "shot_y", "shot_zone", "made", "shooter_player_id"]).drop_nulls(["shot_x", "shot_y", "shot_zone"])
+        s = s.with_columns(spot=_spot(), hex=pl.Series(_hexes(s["shot_x"], s["shot_y"])), inside=pl.col("shot_y").is_between(-5.25, 30) & pl.col("shot_x").is_between(-25, 25))
+        spot = s.group_by("spot").agg(pl.col("made").mean()).sort("spot")
+        league[season] = spot["made"].round(4).to_list()
+        # League rate per hexagon, leaning on the rate for its spot where shots are few.
+        s = s.with_columns(lg=(pl.col("made").sum().over("hex", "spot") + 100 * pl.col("made").mean().over("spot")) / (pl.len().over("hex", "spot") + 100))
+        ids = espn_ids(season)
+        s = s.drop_nulls("shooter_player_id").with_columns(player=pl.col("shooter_player_id").cast(pl.Int64).replace_strict(ids, default=None, return_dtype=pl.Int64)).filter(pl.col("player").is_in(list(wanted)))
+        for (p,), g in s.group_by("player"):
+            att = np.bincount(g["spot"], minlength=K); made = np.bincount(g["spot"], weights=g["made"].cast(pl.Float64), minlength=K).astype(int)
+            h = g.filter("inside").group_by("hex").agg(pl.len().alias("n"), (pl.col("made").cast(pl.Float64) - pl.col("lg")).sum().alias("over")).sort("hex")
+            at = _centres(h["hex"]); near = np.exp(-((at[:, None] - at[None]) ** 2).sum(2) / (2 * reach ** 2))
+            diff = near @ h["over"].to_numpy() / (near @ h["n"].to_numpy() + steady)
+            packed = np.zeros(len(h), dtype=[("h", "<u2"), ("n", "u1"), ("d", "i1")])
+            packed["h"], packed["n"], packed["d"] = h["hex"], np.minimum(h["n"], 255), np.clip((diff * 100).round(), -99, 99)
+            rows.append((p, season, ",".join(map(str, att)), ",".join(map(str, made)), packed.tobytes()))
+    return rows, league

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
-import { duel, FRESH, inkOn, levelOf, nextShot, pays, pct, rateFive, spreadText, type Player } from "./core.ts";
+import { duel, FRESH, hexAt, inkOn, radarPoint, levelOf, nextShot, pays, pct, rateFive, spreadText, type Player } from "./core.ts";
 
 const file = new URL("../data/hoops.sqlite3", import.meta.url).pathname;
 const team = (abbr: string) => ({ abbr }) as any;
@@ -16,6 +16,11 @@ test("words", () => { assert.equal(spreadText(-6.5, team("DUKE"), team("UNC")), 
 test("bars never put two similar colours together", () => {
   const c = duel({ color: "003087", alt: "ffffff" }, { color: "00356b", alt: "ffffff" });
   assert.notEqual(c.home, c.away); assert.equal(inkOn("ffffff"), "#0c0d0f");
+});
+
+test("shapes sit where they should", () => {
+  assert.deepEqual(hexAt(0), [-25, -5.25]); assert.equal(hexAt(64)[0], -24); // odd rows shift half a cell, as in hoops/shots.py
+  assert.deepEqual(radarPoint(0, 6, 100).map(Math.round), [0, -100]);
 });
 
 test("app math matches the Python models", { skip: !existsSync(file) }, () => {

@@ -1,7 +1,8 @@
 "use client";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
+import { DIVISIONS } from "@shared/core";
 import { Face, Logo } from "./pics";
 
 const TABS = [
@@ -29,7 +30,15 @@ export const Wordmark = () => (
   </Link>
 );
 
-type Hits = { teams: { id: number; name: string; mascot: string; rank: number }[]; players: { id: number; name: string; team: string; ovr: number | null }[] };
+/** D1, D2 or D3, for the whole site. Remembered on this device. */
+export function DivisionSwitch({ div }: { div: number }) {
+  const path = usePathname(), router = useRouter();
+  const home = path.startsWith("/team") ? "/teams" : path.startsWith("/player") || path === "/leaders" ? "/leaders" : "/";
+  const go = (d: number) => { document.cookie = `div=${d};path=/;max-age=31536000;samesite=lax`; router.push(home); router.refresh(); };
+  return <div role="group" aria-label="Division" className="flex shrink-0 rounded-full bg-white/15 p-1">{[1, 2, 3].map((d) => <button key={d} type="button" aria-pressed={d === div} aria-label={DIVISIONS[d]} onClick={() => go(d)} className={`press navtype h-8 rounded-full px-2.5 text-lg md:px-3 ${d === div ? "bg-white text-black" : "text-white/75 hover:text-white"}`}>D{d}</button>)}</div>;
+}
+
+type Hits = { teams: { id: number; name: string; mascot: string; rank: number; div: number }[]; players: { id: number; name: string; team: string; div: number; ovr: number | null }[] };
 export function Search() {
   const [q, setQ] = useState(""), [hits, setHits] = useState<Hits | null>(null);
   const box = useRef<HTMLDivElement>(null), path = usePathname();
@@ -46,13 +55,13 @@ export function Search() {
   }, []);
   const none = hits && !hits.teams.length && !hits.players.length;
   return (
-    <div ref={box} className="relative ml-auto w-full max-w-72" onKeyDown={(e) => e.key === "Escape" && setHits(null)}>
-      <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Find a team or player" aria-label="Find a team or player"
+    <div ref={box} className="ml-auto w-full min-w-0 max-w-64 md:relative" onKeyDown={(e) => e.key === "Escape" && setHits(null)}>
+      <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search" aria-label="Find a team or player"
         className="h-10 w-full rounded-full border border-transparent bg-white/15 px-4 text-base text-white placeholder:text-white/65 focus:bg-white/25" />
       {hits && (
-        <div className="absolute right-0 top-12 z-50 w-full min-w-72 overflow-hidden rounded-xl border border-line bg-card py-1 text-ink shadow-2xl">
-          {hits.teams.map((t) => <Link prefetch={false} key={t.id} href={`/team/${t.id}`} className="flex items-center gap-3 px-4 py-2 hover:bg-floor"><Logo id={t.id} size={28} /><b>{t.name}</b><span className="ml-auto text-sm text-soft">No. {t.rank}</span></Link>)}
-          {hits.players.map((p) => <Link prefetch={false} key={p.id} href={`/player/${p.id}`} className="flex items-center gap-3 px-4 py-2 hover:bg-floor"><Face id={p.id} size={28} /><span className="truncate">{p.name}</span><span className="ml-auto truncate text-sm text-soft">{p.team}</span></Link>)}
+        <div className="absolute inset-x-3 top-full z-50 overflow-hidden md:left-auto md:right-0 md:top-12 md:w-80 rounded-xl border border-line bg-card py-1 text-ink shadow-2xl">
+          {hits.teams.map((t) => <Link prefetch={false} key={t.id} href={`/team/${t.id}`} className="flex items-center gap-3 px-4 py-2 hover:bg-floor"><Logo id={t.id} size={28} /><b>{t.name}</b><span className="ml-auto text-sm text-soft">{t.div > 1 ? `D${t.div} ` : ""}No. {t.rank}</span></Link>)}
+          {hits.players.map((p) => <Link prefetch={false} key={p.id} href={`/player/${p.id}`} className="flex items-center gap-3 px-4 py-2 hover:bg-floor"><Face id={p.id} size={28} /><span className="truncate">{p.name}</span><span className="ml-auto truncate text-sm text-soft">{p.team}{p.div > 1 ? `, D${p.div}` : ""}</span></Link>)}
           {none && <p className="px-4 py-2.5 text-soft">No team or player matches “{q}”.</p>}
         </div>
       )}

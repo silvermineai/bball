@@ -13,7 +13,7 @@ export function GameCard({ g, onProfile }: { g: Game; onProfile: (p: Profile) =>
         <Name t={g.away} /><View style={{ alignItems: "center" }}>{g.final ? <T w="wide" size={18}>{g.as}–{g.hs}</T> : <T w="bold" size={14}>{tipText(g)}</T>}<T tone="soft" size={13}>{g.final ? "Final" : g.neutral ? "Neutral" : g.tv ?? ""}</T></View><Name t={g.home} r />
       </Pressable>
       <Tug game={g} onProfile={onProfile} />
-      {g.model !== null && <Row><T size={14}>Model <T size={14} w="bold">{spreadText(g.model, g.home, g.away)}</T></T><T size={14} tone={g.market === null ? "soft" : gap >= 3 ? "ball" : "ink"}>{g.market === null ? "No Vegas line yet" : `Vegas ${spreadText(g.market, g.home, g.away)}`}</T></Row>}
+      {g.model !== null && <Row><T size={14}>Model <T size={14} w="bold">{spreadText(g.model, g.home, g.away)}</T></T><T size={14} tone={g.market === null ? "soft" : gap >= 3 ? "ball" : "ink"}>{g.market === null ? (g.home.div > 1 ? "" : "No Vegas line yet") : `Vegas ${spreadText(g.market, g.home, g.away)}`}</T></Row>}
     </Card>);
 }
 const Rec = ({ who, t, you }: { who: string; t: Tally; you?: boolean }) => <View><T tone="soft" size={14}>{who}</T><T w="wide" size={24} tone={you ? "key" : "ink"}>{t.right}–{t.games - t.right}</T></View>;
