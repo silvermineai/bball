@@ -10,12 +10,14 @@ app can replay "what if the last one was a missed three" without calling Python.
 
 from __future__ import annotations
 
+import sys
+
 import numpy as np
 import polars as pl
 from sklearn.ensemble import HistGradientBoostingClassifier
 from sklearn.linear_model import LogisticRegression
 
-from . import sources
+from . import sources, state
 
 SPOTS = ["rim", "paint", "mid", "corner_l", "corner_r", "wing_l", "top", "wing_r"]
 POINTS = np.array([2, 2, 2, 3, 3, 3, 3, 3])
@@ -126,11 +128,12 @@ def _metrics(p, y):
             "top1": float((order[:, 0] == y).mean()), "top2": float((order[:, :2] == y[:, None]).any(1).mean())}
 
 
-def train(log=print) -> dict:
-    tr, te = load(sources.SEASON - 1), load(sources.SEASON)
+def _learn(log=print) -> dict:
+    """Everything fitted on last season. Reads nothing from this one."""
+    tr = load(sources.SEASON - 1)
     # Player shrinkage chosen on the training season only.
     best = None
-    y, now, before = tr["spot"].to_numpy(), sources.SEASON, sources.SEASON - 1
+    y, before = tr["spot"].to_numpy(), sources.SEASON - 1
     for weight in (0.0, 0.25, 0.5):
         c = carryover(before, weight) if weight else {}
         for k in (10.0, 20.0):
@@ -143,28 +146,36 @@ def train(log=print) -> dict:
     # Skip opening weeks where nobody has any history to learn from.
     warm = np.arange(len(y)) > len(y) // 5
     logit = LogisticRegression(alpha=20.0, max_iter=400).fit(design(d)[warm], y[warm])
-    dt, state = dataset(te, positions(now), k, carry=carryover(now, weight) if weight else None)
+    boost = HistGradientBoostingClassifier(max_iter=80, learning_rate=0.08, max_leaf_nodes=15,
+                                           min_samples_leaf=400, random_state=7).fit(design(d)[warm], y[warm])
+    return {"k": k, "weight": weight, "logit": logit, "boost": boost, "league": np.bincount(y, minlength=K) / len(y), "trained": int(warm.sum())}
+
+
+def train(log=print) -> dict:
+    now, last = sources.SEASON, sources.SEASON - 1
+    files = [sources.path(n, s) for s in (last - 1, last) for n in ("ncaa_mbb_shots", "mbb_schedule", "mbb_player_crosswalk")] + [sources.path("ncaa_mbb_team_rosters", last)]
+    fit = state.once("shots", files, [sources, sys.modules[__name__]], lambda: _learn(log))
+    k, weight, logit, boost, league = (fit[x] for x in ("k", "weight", "logit", "boost", "league"))
+    te = load(now)
+    dt, after = dataset(te, positions(now), k, carry=carryover(now, weight) if weight else None)
     yt = te["spot"].to_numpy()
     Xt = design(dt)
     raw = np.zeros((len(yt), K))  # naive: player's own share so far, add-one smoothing
     raw[:] = dt["P"]
-    league = np.bincount(y, minlength=K) / len(y)
-    boost = HistGradientBoostingClassifier(max_iter=80, learning_rate=0.08, max_leaf_nodes=15,
-                                           min_samples_leaf=400, random_state=7).fit(design(d)[warm], y[warm])
     pt = logit.predict_proba(Xt)
     hist = dt["N"] >= 20
     made = te["made"].to_numpy()
-    fg_league = state["zone_fg"][yt]
+    fg_league = after["zone_fg"][yt]
     brier = lambda p: float(((p - made) ** 2).mean())
     report = {
-        "test_season": sources.SEASON, "shots_trained": int(warm.sum()), "shots_tested": len(yt),
+        "test_season": sources.SEASON, "shots_trained": fit["trained"], "shots_tested": len(yt),
         "league_average": _metrics(np.tile(league, (len(yt), 1)), yt), "player_history": _metrics(raw, yt),
         "model": _metrics(pt, yt), "boosted_check": _metrics(boost.predict_proba(Xt), yt),
         "model_with_history": _metrics(pt[hist], yt[hist]),
         "make_brier": brier(dt["F"]), "make_brier_league": brier(fg_league),
         "calibration": [{"spot": SPOTS[z], "predicted": float(pt[:, z].mean()), "actual": float((yt == z).mean())} for z in range(K)],
     }
-    return {"coef": logit.coef_, "intercept": logit.intercept_, "state": state, "k": k,
+    return {"coef": logit.coef_, "intercept": logit.intercept_, "state": after, "k": k,
             "carry": carryover(now, weight) if weight else {}, "report": report}
 
 

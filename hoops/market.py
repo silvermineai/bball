@@ -46,9 +46,9 @@ def spread_to_prob():
     return LogisticRegression(alpha=1e-6).fit(np.concatenate(xs)[:, None], np.concatenate(ys))
 
 
-def compare(t: pl.DataFrame, rng=np.random.default_rng(7)) -> dict:
+def compare(t: pl.DataFrame) -> dict:
     """t needs margin, model, win, market, market_win. Games without a line are out."""
-    t = t.drop_nulls(["model", "market"])
+    rng = np.random.default_rng(7); t = t.drop_nulls(["model", "market"])
     y, m, v = (t[c].to_numpy() for c in ("margin", "model", "market"))
     p, q, won = t["win"].to_numpy(), t["market_win"].to_numpy(), t["margin"].to_numpy() > 0
     gap = np.abs(m - y) - np.abs(v - y)

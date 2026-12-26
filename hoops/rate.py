@@ -41,7 +41,7 @@ def four_factors(g, members):
     for me, op in (("home", "away"), ("away", "home")):
         c = lambda s, k: pl.col(f"{s}_{k}")
         parts.append(u.select(pl.col(me).alias("t"), "poss", *[c(s, k).alias(f"{tag}{k}") for s, tag in ((me, "o_"), (op, "d_")) for k in games.BOX]))
-    a = pl.concat(parts).group_by("t").agg(pl.all().sum())
+    a = pl.concat(parts).group_by("t").agg(pl.all().sum()).sort("t")
     out = {}
     for tag, opp in (("o_", "d_"), ("d_", "o_")):
         c = lambda k, z=tag: a[f"{z}{k}"].to_numpy()
@@ -55,7 +55,7 @@ def four_factors(g, members):
     for tag, m in out.items():
         for j in range(5):
             v = np.where(mine, -good[tag][j] * m[:, j], np.inf)
-            rk = np.argsort(np.argsort(v)) + 1
+            rk = np.argsort(np.argsort(v, kind="stable")) + 1
             for t, x, r, k in zip(a["t"], m[:, j], rk, mine):
                 if k:
                     res.setdefault(t, {"o": [], "d": []})[tag[0]].append([round(float(x), 1), int(r)])

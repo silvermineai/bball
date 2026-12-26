@@ -7,7 +7,7 @@ import numpy as np
 import polars as pl
 import pytest
 
-from hoops import campus, games, lineups, lower, market, ncaa, shots, store
+from hoops import campus, games, lineups, lower, market, ncaa, shots, sources, state, store
 
 
 def ratings_on(season, day):
@@ -111,6 +111,69 @@ def test_school_site_boxes():
         + row("15 - <a class='player-name'>Jack Swider</a> - F", 38, "2-6", "2-6", "2-2", 2, 6, 8, 2, 1, 2, 2, 3, 8) + row("RESERVES") + row("3 - <a class='player-name'>Al Ito</a> - G", 5, "0-1", "0-0", "0-0", 0, 0, 0, 0, 0, 0, 0, 0, 0) + "</table>"
     a, b = campus.parse_box(presto)[0]
     assert (a["pos"], a["starter"], a["orb"], a["ast"], b["starter"]) == ("F", 1, 2, 2, 0)
+
+
+def test_school_links_stay_on_the_school_site():
+    base = "https://school.edu"
+    link = lambda h: f"<a href='{h}' aria-label='Box score on November 9, 2026'>x</a>"
+    good = ["/sports/mens-basketball/stats/a/boxscore/1", "https://www.school.edu/boxscore/2"]
+    bad = ["http://127.0.0.1:9999/x/boxscore/3", "https://other.example/boxscore/4", "http://school.edu/boxscore/5", "https://school.edu.other.example/boxscore/6"]
+    assert len(campus.parse_schedule("<html>" + "".join(map(link, good + bad)) + "</html>", base)) == 2
+
+
+def test_work_on_finished_seasons_is_redone_only_when_an_input_changes(tmp_path, monkeypatch):
+    monkeypatch.setattr(state, "MODELS", tmp_path / "models")
+    f, runs = tmp_path / "a.parquet", []
+    make = lambda: runs.append(1) or len(runs)
+    f.write_bytes(b"one")
+    assert [state.once("x", [f], [state], make) for _ in range(2)] == [1, 1]
+    f.write_bytes(b"two")
+    assert state.once("x", [f], [state], make) == 2
+    (tmp_path / "models/x.pickle").write_bytes(b"cut sh")
+    assert state.once("x", [f], [state], make) == 3
+
+
+def test_only_one_run_at_a_time(tmp_path, monkeypatch):
+    monkeypatch.setattr(state, "HOME", tmp_path)
+    with state.only_one() as a, state.only_one() as b:
+        assert (a, b) == (True, False)
+    with state.only_one() as c:
+        assert c
+
+
+def test_a_failed_download_keeps_the_old_copy_and_the_rest(tmp_path, monkeypatch):
+    for k, v in {"HOME": tmp_path, "RAW": tmp_path / "raw", "UNBUILT": tmp_path / "unbuilt", "FILES": {"mbb_schedule": "a", "team_box": "b"}}.items():
+        monkeypatch.setattr(sources, k, v)
+    monkeypatch.setattr(sources, "spreads", lambda *a, **k: None)
+    def fetch(tag, name, dest, force=False):
+        if tag == "a" and force:
+            raise sources.requests.ConnectionError("down")
+        return force
+    monkeypatch.setattr(sources, "fetch", fetch)
+    try:
+        sources.refresh(); raise AssertionError("a file that never existed must stop the run")
+    except sources.requests.ConnectionError:
+        pass
+    (tmp_path / "raw").mkdir(); sources.path("mbb_schedule", sources.SEASON).write_bytes(b"old")
+    assert sources.refresh() == [f"team_box_{sources.SEASON}"]
+
+
+def test_the_same_file_uploaded_again_is_not_a_change(tmp_path, monkeypatch):
+    import io
+    raw = tmp_path / "raw"
+    monkeypatch.setattr(sources, "HOME", tmp_path); monkeypatch.setattr(sources, "RAW", raw); monkeypatch.setattr(sources, "UNBUILT", tmp_path / "unbuilt")
+    body = io.BytesIO(); pl.DataFrame({"a": [1]}).write_parquet(body)
+    class Reply:
+        status_code, headers = 200, {"ETag": "new"}
+        def __init__(self): self.raw = io.BytesIO(body.getvalue())
+        def __enter__(self): return self
+        def __exit__(self, *a): pass
+        def raise_for_status(self): pass
+    monkeypatch.setattr(sources.requests, "get", lambda *a, **k: Reply())
+    dest = raw / "x_2027.parquet"
+    assert sources.fetch("t", dest.name, dest, force=True) and sources.UNBUILT.exists()
+    sources.UNBUILT.unlink()
+    assert not sources.fetch("t", dest.name, dest, force=True) and not sources.UNBUILT.exists()
 
 
 def test_hexagons_find_the_nearest_centre():

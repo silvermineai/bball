@@ -7,15 +7,21 @@ per game out of them and delete the event file immediately.
 
 from __future__ import annotations
 
+import filecmp
 import shutil
+import sys
 import tempfile
 from pathlib import Path
 
 import polars as pl
 import requests
+import urllib3
 
 ROOT = Path(__file__).resolve().parent.parent
-RAW = ROOT / ".local/hoops/raw"
+HOME = ROOT / ".local/hoops"
+RAW = HOME / "raw"
+UNBUILT = HOME / "unbuilt"  # exists while saved data has not reached the app yet
+FAILURES = (requests.RequestException, urllib3.exceptions.HTTPError, pl.exceptions.PolarsError, OSError)
 BASE = "https://github.com/sportsdataverse/sportsdataverse-data/releases/download"
 ESPN = "espn_mens_college_basketball"
 SEASON = 2027
@@ -46,6 +52,12 @@ def read(name: str, season: int, columns=None) -> pl.DataFrame:
     return pl.read_parquet(path(name, season), columns=columns)
 
 
+def mark() -> None:
+    """Call before saving new data, so a run that dies early is finished by the next one."""
+    HOME.mkdir(parents=True, exist_ok=True)
+    UNBUILT.touch()
+
+
 def fetch(tag: str, filename: str, dest: Path, force=False) -> bool:
     """Download when missing or changed upstream. Returns True when bytes moved."""
     if dest.exists() and not force:
@@ -63,10 +75,16 @@ def fetch(tag: str, filename: str, dest: Path, force=False) -> bool:
         with tmp.open("wb") as f:
             shutil.copyfileobj(r.raw, f)
         pl.read_parquet_schema(tmp)  # refuse a truncated or non-parquet body
-        tmp.replace(dest)
+        same = dest.exists() and filecmp.cmp(tmp, dest, shallow=False)  # often re-uploaded unchanged
+        if same:
+            tmp.unlink()
+        else:
+            if dest.parent == RAW:
+                mark()
+            tmp.replace(dest)
         if etag := r.headers.get("ETag"):
             etag_file.write_text(etag)
-    return True
+    return not same
 
 
 def spreads(season: int, force=False) -> None:
@@ -79,7 +97,8 @@ def spreads(season: int, force=False) -> None:
         fetch(f"{ESPN}_pbp", f"play_by_play_{season}.parquet", tmp)
         pl.read_parquet(
             tmp, columns=["game_id", "home_team_spread", "game_spread_available"]
-        ).group_by("game_id").first().write_parquet(dest)
+        ).group_by("game_id").first().write_parquet(dest.with_suffix(".part"))
+        dest.with_suffix(".part").replace(dest)
 
 
 def refresh() -> list[str]:
@@ -97,10 +116,16 @@ def refresh() -> list[str]:
         else:
             seasons = [*HISTORY, SEASON]
         for s in seasons:
-            if fetch(tag, f"{name}_{s}.parquet", path(name, s), force=s == SEASON):
-                changed.append(f"{name}_{s}")
-    for s in (2022, 2023, 2026):
-        spreads(s)
-    if changed:
-        spreads(SEASON, force=True)
+            try:
+                if fetch(tag, f"{name}_{s}.parquet", path(name, s), force=s == SEASON):
+                    changed.append(f"{name}_{s}")
+            except FAILURES as e:
+                if not path(name, s).exists():
+                    raise  # nothing older to fall back on
+                print(f"{name}_{s} not refreshed, keeping the last copy: {e!r}", file=sys.stderr)
+    for s in (2022, 2023, 2026, *([SEASON] if UNBUILT.exists() else [])):
+        try:
+            spreads(s, force=s == SEASON)
+        except FAILURES as e:  # these only feed the comparison with Vegas
+            print(f"spreads_{s} not refreshed: {e!r}", file=sys.stderr)
     return changed

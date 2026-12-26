@@ -12,6 +12,8 @@ export function Face({ id, color, size = 40 }: { id: number; color?: string; siz
 }
 /** Photos only exist for Division I. Ids from hoops/ncaa.py start at a trillion. */
 export const hasPhoto = (id: number) => id < 1e12;
+/** Pass `lazy` for the large pictures that start below the fold. */
+const later = (lazy?: boolean) => (lazy ? ({ loading: "lazy", decoding: "async" } as const) : {});
 /** Large player photo with the background removed. */
-export const Cutout = ({ id, className = "" }: { id: number; className?: string }) => !hasPhoto(id) ? null : <img src={`/img/cut/${id}`} alt="" width={600} height={436} className={`pointer-events-none max-w-none object-contain object-bottom ${className}`} />;
-export const BigLogo = ({ id, className = "" }: { id: number; className?: string }) => <img src={`/img/big/${id}`} alt="" width={500} height={500} className={`pointer-events-none max-w-none object-contain ${className}`} />;
+export const Cutout = ({ id, className = "", lazy }: { id: number; className?: string; lazy?: boolean }) => !hasPhoto(id) ? null : <img src={`/img/cut/${id}`} alt="" width={600} height={436} {...later(lazy)} className={`pointer-events-none max-w-none object-contain object-bottom ${className}`} />;
+export const BigLogo = ({ id, className = "", lazy }: { id: number; className?: string; lazy?: boolean }) => <img src={`/img/big/${id}`} alt="" width={500} height={500} {...later(lazy)} className={`pointer-events-none max-w-none object-contain ${className}`} />;

@@ -25,6 +25,8 @@ scripts/install-mac.sh uninstall   # stop everything above
 
 For development: `python -m hoops refresh` updates the data, `cd web && npm run dev` runs the site.
 
+A refresh runs one at a time. If a source is down it keeps the last copy and carries on, and anything saved but not yet built is picked up by the next run. Models trained on finished seasons are kept in `.local/hoops/models` and refitted only when their input files, code or libraries change; delete that folder to refit from scratch. The site answers only to `localhost` and `*.ts.net` names.
+
 | Folder | What is in it |
 |---|---|
 | `hoops/` | Python: downloads, models, and the build of `data/hoops.sqlite3` |

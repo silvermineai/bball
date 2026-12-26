@@ -106,7 +106,7 @@ def frame(s: pl.DataFrame, prof: dict, rate) -> dict:
     """Opponent-adjusted margin per 100 for each unit-game, and its features."""
     index, off, dfn, base = rate
     five = ["p1", "p2", "p3", "p4", "p5"]
-    g = s.group_by(["team", "opp", "game", *five]).agg(pl.col("poss", "pts", "opp_poss", "opp_pts").sum(), pl.col("date").first())
+    g = s.group_by(["team", "opp", "game", *five]).agg(pl.col("poss", "pts", "opp_poss", "opp_pts").sum(), pl.col("date").min()).sort("team", "opp", "game", *five)  # a fixed order, so ties never move between builds
     ids = g.select(five).to_numpy()
     known = np.array([[p in prof and p != 0 for p in row] for row in ids])
     ok = known.sum(1) >= 4
@@ -147,9 +147,9 @@ def project(d, skill, effects):
     return d["X"] @ skill + np.array([sum(effects.get(p, 0) for p in row) for row in d["ids"]])
 
 
-def evaluate(pred, d, rng=np.random.default_rng(7)) -> dict:
+def evaluate(pred, d) -> dict:
     """Within each team, did units the model liked beat the units it did not?"""
-    team, y, w = d["team"], d["y"], d["w"]
+    rng = np.random.default_rng(7); team, y, w = d["team"], d["y"], d["w"]
     num = []
     for t in np.unique(team):
         k = np.flatnonzero(team == t)
@@ -215,15 +215,14 @@ def player_value(m) -> dict[int, float]:
     return {p: float(v @ m["skill"][:k] + m["effects"].get(p, 0)) for p, v in m["profiles"].items() if p}
 
 
-def shapes(m, team: int, pos: dict[int, str], floor=0.04) -> set[tuple]:
-    """Guard/forward/center mixes this coach has actually played, so suggestions
+def shapes(m, pos: dict[int, str], floor=0.04) -> dict[int, set[tuple]]:
+    """Guard/forward/center mixes each coach has actually played, so suggestions
     never rest on a look (three centers, no guard) the data has not seen."""
-    d, count = m["frame"], {}
+    d, counts = m["frame"], {}
     for t, ids, w in zip(d["team"], d["ids"], d["w"]):
-        if t == team and 0 not in ids:
-            k = shape(ids, pos); count[k] = count.get(k, 0) + w
-    total = sum(count.values())
-    return {k for k, w in count.items() if w >= floor * total}
+        if 0 not in ids:
+            count = counts.setdefault(int(t), {}); k = shape(ids, pos); count[k] = count.get(k, 0) + w
+    return {t: {k for k, w in c.items() if w >= floor * sum(c.values())} for t, c in counts.items()}
 
 
 def shape(five, pos) -> tuple:
@@ -231,13 +230,11 @@ def shape(five, pos) -> tuple:
     return q.count("G"), q.count("F"), q.count("C")
 
 
-def best_fives(m, team: int, pool: list[int], pos: dict[int, str], top=5) -> list[tuple]:
+def best_fives(m, team: int, pool: list[int], pos: dict[int, str], value: dict[int, float], allowed: set[tuple], top=5) -> list[tuple]:
     """Every realistic five from the rotation, scored. Pool is ordered by recent minutes."""
     if team not in m["frame"]["centre"] or len(pool) < 5:
         return []
     k = len(SKILLS); centre = m["frame"]["centre"][team] @ m["skill"]
-    value = player_value(m)
-    allowed = shapes(m, team, pos)
     out = []
     for five in combinations(pool, 5):
         if shape(five, pos) not in allowed:

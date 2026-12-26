@@ -34,7 +34,7 @@ export const Wordmark = () => (
 export function DivisionSwitch({ div }: { div: number }) {
   const path = usePathname(), router = useRouter();
   const home = path.startsWith("/team") ? "/teams" : path.startsWith("/player") || path === "/leaders" ? "/leaders" : "/";
-  const go = (d: number) => { document.cookie = `div=${d};path=/;max-age=31536000;samesite=lax`; router.push(home); router.refresh(); };
+  const go = (d: number) => { document.cookie = `div=${d};path=/;max-age=31536000;samesite=lax`; if (path !== home || location.search) router.push(home); router.refresh(); };
   return <div role="group" aria-label="Division" className="flex shrink-0 rounded-full bg-white/15 p-1">{[1, 2, 3].map((d) => <button key={d} type="button" aria-pressed={d === div} aria-label={DIVISIONS[d]} onClick={() => go(d)} className={`press navtype h-8 rounded-full px-2.5 text-lg md:px-3 ${d === div ? "bg-white text-black" : "text-white/75 hover:text-white"}`}>D{d}</button>)}</div>;
 }
 

@@ -10,12 +10,13 @@ import datetime as dt
 import json
 import math
 import sqlite3
+import sys
 import time
 
 import numpy as np
 import polars as pl
 
-from . import games, lineups, lower, market, players, rate, shots, sources
+from . import games, lineups, lower, market, players, rate, shots, sources, state
 
 DB = sources.ROOT / "data/hoops.sqlite3"
 S = sources.SEASON
@@ -74,23 +75,32 @@ def _previous() -> dict[int, tuple]:
         db.close()
 
 
+def _finished_seasons():
+    """Feature table, closing ratings and both game models. Reads nothing from this season."""
+    table, latest = games.features(range(sources.HISTORY[0], S))
+    ok = pl.col("usable") & pl.col("both_d1") & (pl.col("season") >= 2020)
+    return table, latest, {y: games.GameModel().fit(table.filter(ok & (pl.col("season") < y))) for y in (S - 1, S)}
+
+
 def build(log=print) -> dict:
     t0, now = time.time(), dt.datetime.now(dt.timezone.utc)
     stamp = now.strftime("%Y-%m-%dT%H:%MZ")
 
     log("games: walk-forward ratings")
-    table, latest = games.features(range(sources.HISTORY[0], S + 1))
-    ok = pl.col("usable") & pl.col("both_d1") & (pl.col("season") >= 2020)
+    past, before, fitted = state.once("games", games.files(range(sources.HISTORY[0], S)), [games, sources, sys.modules[__name__]], _finished_seasons)
+    now_, latest = games.features([S], prior=before[S - 1])
+    table = pl.concat([past, now_], how="vertical_relaxed")
+    ok = pl.col("usable") & pl.col("both_d1")
     prob = market.spread_to_prob()
     to_prob = lambda v: prob.predict_proba(np.asarray(v, float)[:, None])[:, 1]
     boards, frames = {}, {}
     for y in (S - 1, S):
-        model = games.GameModel().fit(table.filter(ok & (pl.col("season") < y)))
+        model = fitted[y]
         g = table.filter(pl.col("season") == y)
         m, q, p = model.predict(g)
         g = g.with_columns(model=pl.Series(m), total_=pl.Series(q), win=pl.Series(p)).join(market.closing(y), on="id", how="left")
         frames[y] = g
-        done = g.filter(pl.col("usable") & pl.col("both_d1"))
+        done = g.filter(ok)
         with_line = done.drop_nulls("market")
         boards[y] = {"all": games.score(*(done[c].to_numpy() for c in ("model", "total_", "win")), done),
                      "vs": market.compare(with_line.with_columns(market_win=pl.Series(to_prob(with_line["market"]))))}
@@ -250,7 +260,7 @@ def _units(line, b, idx, pos):
         if 0 in ids:
             continue
         q = seen.setdefault(int(t), {}).setdefault(tuple(int(i) for i in ids), [0, 0]); q[0] += y * w; q[1] += w
-    k = len(lineups.SKILLS); value = lineups.player_value(line)
+    k = len(lineups.SKILLS); value = lineups.player_value(line); allowed = lineups.shapes(line, pos)
     last = dict(b.group_by("team").agg(pl.col("game").unique()).iter_rows())
     for t in idx:
         if t not in d["centre"] or t not in last:
@@ -267,7 +277,7 @@ def _units(line, b, idx, pos):
         recent = tb.select("game", "date").unique().sort("date")["game"].to_list()[-5:]
         pool = tb.filter(pl.col("game").is_in(recent)).group_by("player").agg(pl.col("min").sum()).sort("min", descending=True)["player"].to_list()[:9]
         pool = [p for p in pool if p in line["profiles"]]
-        for n, (v, five) in enumerate(lineups.best_fives(line, t, pool, pos)):
+        for n, (v, five) in enumerate(lineups.best_fives(line, t, pool, pos, value, allowed.get(t, set()))):
             s, w = seen.get(t, {}).get(tuple(sorted(five)), (0, 0))
             rows.append((t, "best", n, json.dumps(five), v, s / w if w else None, round(w)))
     return rows, centres

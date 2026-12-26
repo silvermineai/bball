@@ -57,7 +57,7 @@ PLIST
 
 agent web "$ROOT/web" "<key>KeepAlive</key><true/><key>ThrottleInterval</key><integer>10</integer>" \
   "$NODE" "$ROOT/web/node_modules/next/dist/bin/next" start -H 127.0.0.1 -p 3311
-agent refresh "$ROOT" "<key>StartInterval</key><integer>10800</integer><key>Nice</key><integer>10</integer>" \
+agent refresh "$ROOT" "<key>StartInterval</key><integer>10800</integer><key>Nice</key><integer>10</integer><key>EnvironmentVariables</key><dict><key>OMP_NUM_THREADS</key><string>4</string><key>POLARS_MAX_THREADS</key><string>4</string></dict>" \
   "$ROOT/.venv/bin/python" -W ignore -m hoops refresh
 
 "$TS" serve --bg --https="$PORT" http://127.0.0.1:3311 >/dev/null

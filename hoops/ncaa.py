@@ -126,7 +126,6 @@ def schedule(db, season: int, today: dt.date) -> int:
                 db.executemany("INSERT INTO teams(slug, name, abbr) VALUES (?,?,?) ON CONFLICT(slug) DO UPDATE SET name=excluded.name, abbr=excluded.abbr", names)
             db.execute("INSERT OR REPLACE INTO days VALUES (?,?,?,?)", (season, div, day, now.isoformat()))
             n += len(rows)
-        db.commit()
     return n
 
 
@@ -176,6 +175,7 @@ def boxes(db, season: int, log=print) -> int:
                 continue
             got = parse_box(box)
             if got:
+                sources.mark()
                 db.executemany("UPDATE teams SET id=?, full=?, mascot=?, color=? WHERE slug=?", got[0])
                 db.executemany("DELETE FROM lines WHERE contest=? AND team=?", {(i, r[0]) for r in got[1]})
                 db.executemany(f"INSERT INTO lines VALUES ({','.join('?' * (7 + len(STATS)))})", [(i, *r) for r in got[1]])
@@ -190,21 +190,22 @@ def boxes(db, season: int, log=print) -> int:
 
 def refresh(log=print) -> list[str]:
     """This season in full; the two before it as scores only, to seed and tune the ratings."""
-    from . import campus
     db, today, changed = connect(), dt.date.today(), []
     try:
         for old in (sources.SEASON - 2, sources.SEASON - 1):
             if not db.execute("SELECT 1 FROM days WHERE season=? LIMIT 1", (old,)).fetchone():
                 log(f"  D2 and D3 scores {old}"); schedule(db, old, today)
-        before = db.execute("SELECT count(*), total(hs), total(as_), count(DISTINCT date) FROM contests WHERE season=?", (sources.SEASON,)).fetchone()
-        schedule(db, sources.SEASON, today)
-        after = db.execute("SELECT count(*), total(hs), total(as_), count(DISTINCT date) FROM contests WHERE season=?", (sources.SEASON,)).fetchone()
+        db.commit()
+        look = lambda: db.execute("SELECT count(*), total(hs), total(as_), count(DISTINCT date), total(state='F'), total(epoch) FROM contests WHERE season=?", (sources.SEASON,)).fetchone()
+        before = look()
+        try:
+            schedule(db, sources.SEASON, today)
+        finally:
+            if look() != before:
+                sources.mark(); changed.append("ncaa_schedule")
+            db.commit()
         if n := boxes(db, sources.SEASON, log):
             changed.append(f"ncaa_box ({n} games)")
-        if n := campus.refresh(db, sources.SEASON, log):
-            changed.append(f"campus_box ({n} games)")
-        if before != after:
-            changed.append("ncaa_schedule")
     finally:
         db.commit(); db.close()
     return changed

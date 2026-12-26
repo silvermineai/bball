@@ -201,9 +201,15 @@ FEATURES = ["r_margin", "r_total", "r_pace", "o_h", "d_h", "o_a", "d_a", "venue"
 LINEAR = [FEATURES.index(c) for c in ("r_margin", "venue", "r_early", "talent_early")]
 
 
-def features(seasons, p=PARAMS, final_only=False) -> tuple[pl.DataFrame, dict]:
-    """Walk-forward feature table for every game, plus the latest ratings."""
-    rows, prior, latest = [], None, {}
+def files(seasons) -> list:
+    """Every file features() reads for these seasons."""
+    return [sources.path(n, s) for s in seasons for n in ("mbb_schedule", "team_box", "player_box")] + [sources.path("mbb_player_value", s - 1) for s in seasons]
+
+
+def features(seasons, p=PARAMS, prior=None) -> tuple[pl.DataFrame, dict]:
+    """Walk-forward feature table for every game, plus the latest ratings.
+    `prior` is the ratings at the end of the season before the first one."""
+    rows, latest = [], {}
     for season in seasons:
         g = load(season)
         by_day = {k[0]: v for k, v in g.group_by("date")}

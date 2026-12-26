@@ -18,6 +18,7 @@ const KINDS: Record<string, { src: (id: number) => string; w: number; team: bool
 const NCAA = "https://www.ncaa.com/sites/default/files/images/logos/schools";
 /** Player ids at or above this were made here (see hoops/ncaa.py), so ESPN has no photo for them. */
 const OURS = 1e12;
+const LARGEST = 5e6, PIXELS = 25e6; // more than any real logo or photo
 const RETRY = 7 * 864e5;
 const pending = new Map<string, Promise<Buffer | null>>();
 
@@ -29,7 +30,8 @@ async function load(kind: string, id: number, slug: string | null): Promise<Buff
   if (saved && Date.now() - saved.mtimeMs < RETRY) return null;
   const r = await fetch(slug ? `${NCAA}/${kind === "logo" ? "bgl" : "bgd"}/${encodeURIComponent(slug)}.svg` : k.src(id), { signal: AbortSignal.timeout(6000), cache: "no-store" }).catch(() => null);
   if (!r || (!r.ok && r.status !== 404)) return null; // a network problem, so try again next time
-  const out = r.ok ? await sharp(Buffer.from(await r.arrayBuffer()), slug ? { density: 300 } : {}).resize({ width: k.w, height: k.w, fit: "inside", withoutEnlargement: !slug }).webp({ quality: 82 }).toBuffer() : Buffer.alloc(0);
+  const body = r.ok && !(Number(r.headers.get("content-length")) > LARGEST) ? await r.arrayBuffer() : null;
+  const out = body && body.byteLength <= LARGEST ? await sharp(Buffer.from(body), { limitInputPixels: PIXELS, ...(slug && { density: 300 }) }).resize({ width: k.w, height: k.w, fit: "inside", withoutEnlargement: !slug }).webp({ quality: 82 }).toBuffer() : Buffer.alloc(0);
   await mkdir(dir, { recursive: true });
   await writeFile(file, out);
   return out.length ? out : null;

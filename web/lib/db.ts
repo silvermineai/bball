@@ -36,6 +36,13 @@ function shared<T>(name: string, make: () => T): T {
   return v;
 }
 
+/** The same, for answers that only change when the data does. Callers must not alter what they get. */
+function fixed<T>(name: string, make: () => T): T {
+  const m = store().meta, key = `=${name}`;
+  if (!m.has(key)) m.set(key, make());
+  return m.get(key);
+}
+
 let picksDb: DatabaseSync | null = null;
 function picks() {
   if (!picksDb) {
@@ -125,7 +132,7 @@ function userPicks_(user: string, rows: Row[]) {
 
 /** Every date a division plays on. `open` marks days with a predicted game still to come. */
 type Day = { date: string; n: number; open: string | null };
-const days = (div: number) => shared(`days${div}`, () => all(`SELECT g.date, count(*) n, max(CASE WHEN g.win IS NOT NULL AND g.final=0 THEN g.tip END) open
+const days = (div: number) => fixed(`days${div}`, () => all(`SELECT g.date, count(*) n, max(CASE WHEN g.win IS NOT NULL AND g.final=0 THEN g.tip END) open
   FROM games g JOIN teams h ON h.id=g.home JOIN teams a ON a.id=g.away WHERE h.div=? OR a.div=? GROUP BY g.date ORDER BY g.date`, div, div) as Day[]);
 export function day(user: string, date: string, div: number) {
   const list = games(user, "WHERE g.date=? AND (h.div=? OR a.div=?) ORDER BY g.tip, g.id", date, div, div), d = days(div);
@@ -173,7 +180,7 @@ export function rail(date: string, div: number) {
   const d = days(div), at = d.findIndex((x) => x.date >= date), i = at < 0 ? d.length : at;
   return d.slice(Math.max(0, i - 3), i + 4);
 }
-const lastFinal = (div: number) => shared(`last${div}`, () => (one("SELECT max(g.date) d FROM games g JOIN teams h ON h.id=g.home JOIN teams a ON a.id=g.away WHERE g.final=1 AND h.div=? AND a.div=?", div, div)?.d ?? "") as string);
+const lastFinal = (div: number) => fixed(`last${div}`, () => (one("SELECT max(g.date) d FROM games g JOIN teams h ON h.id=g.home JOIN teams a ON a.id=g.away WHERE g.final=1 AND h.div=? AND a.div=?", div, div)?.d ?? "") as string);
 /** Latest finals, then what is next, best teams first. */
 export const strip = (div: number) => shared(`strip${div}`, () => {
   const last = lastFinal(div), today = new Date().toLocaleDateString("en-CA", { timeZone: "America/New_York" }), next = openingDay(last > today ? last : today, div);
@@ -182,7 +189,7 @@ export const strip = (div: number) => shared(`strip${div}`, () => {
 });
 export type Story = { kind: "upset" | "star" | "close"; game: Game; player?: { id: number; name: string; team: number; pts: number; reb: number; ast: number } };
 /** What happened on the latest finished day: the upset, the best night and the closest finish. */
-export const stories = (div: number) => shared(`stories${div}`, () => buildStories("", div));
+export const stories = (div: number) => fixed(`stories${div}`, () => buildStories("", div));
 function buildStories(user: string, div: number): { date: string; list: Story[] } {
   const date = lastFinal(div);
   const list = games(user, "WHERE g.date=? AND g.final=1 AND h.div=? AND a.div=?", date, div, div), out: Story[] = [];
@@ -197,8 +204,8 @@ function buildStories(user: string, div: number): { date: string; list: Story[] 
   if (close) out.push({ kind: "close", game: close });
   return { date, list: out };
 }
-export const top = (n: number, div: number) => shared(`top${n}/${div}`, () => all("SELECT * FROM teams WHERE div=? ORDER BY rank LIMIT ?", div, n).map((r) => team(r)));
-export const scorers = (n: number, div: number) => shared(`scorers${n}/${div}`, () => all("SELECT p.id, p.name, t.id team, t.name school, p.ppg FROM players p JOIN teams t ON t.id=p.team WHERE t.div=? AND p.g>=6 AND p.mpg>=20 ORDER BY p.ppg DESC LIMIT ?", div, n) as { id: number; name: string; team: number; school: string; ppg: number }[]);
+export const top = (n: number, div: number) => fixed(`top${n}/${div}`, () => all("SELECT * FROM teams WHERE div=? ORDER BY rank LIMIT ?", div, n).map((r) => team(r)));
+export const scorers = (n: number, div: number) => fixed(`scorers${n}/${div}`, () => all("SELECT p.id, p.name, t.id team, t.name school, p.ppg FROM players p JOIN teams t ON t.id=p.team WHERE t.div=? AND p.g>=6 AND p.mpg>=20 ORDER BY p.ppg DESC LIMIT ?", div, n) as { id: number; name: string; team: number; school: string; ppg: number }[]);
 
 export function matchup(user: string, id: number) {
   const g = games(user, "WHERE g.id=?", id)[0];
@@ -210,7 +217,7 @@ export function matchup(user: string, id: number) {
 }
 const form = (user: string, t: number) => games(user, "WHERE g.final=1 AND (g.home=? OR g.away=?) ORDER BY g.date DESC LIMIT 5", t, t);
 
-export const teams = (div: number) => all("SELECT * FROM teams WHERE div=? ORDER BY rank", div).map((r) => { const { off, def, tempo } = JSON.parse(r.data); return { ...team(r), off, def, tempo } as Team & { off: number; def: number; tempo: number }; });
+export const teams = (div: number) => fixed(`teams${div}`, () => all("SELECT * FROM teams WHERE div=? ORDER BY rank", div).map((r) => { const { off, def, tempo } = JSON.parse(r.data); return { ...team(r), off, def, tempo } as Team & { off: number; def: number; tempo: number }; }));
 export function teamPage(user: string, id: number) {
   const t = detail(id);
   if (!t?.div) return null;
@@ -238,7 +245,8 @@ export function shotMaps(id: number): ShotMap[] {
   for (const m of list) for (const [i, n, d] of m.hex) { const c = cells.get(i) ?? [0, 0]; cells.set(i, [c[0] + n, c[1] + n * d]); }
   return [...list, { season: 0, att, made: add("made"), league: att.map((n, i) => (n ? list.reduce((s, m) => s + m.league[i] * m.att[i], 0) / n : list[0].league[i])), hex: [...cells].map(([i, [n, d]]) => [i, n, Math.round(d / n)]) }];
 }
-export function leaders(div: number) {
+export const leaders = (div: number) => fixed(`leaders${div}`, () => buildLeaders(div));
+function buildLeaders(div: number) {
   const q = (expr: string, where = "") => all(`SELECT p.id, p.name, t.name team, t.id tid, t.color, t.alt, ${expr} v FROM players p JOIN teams t ON t.id=p.team WHERE t.div=${div} AND p.g>=6 AND p.mpg>=20 ${where} ORDER BY v DESC LIMIT 5`);
   const single = (c: string) => all(`SELECT p.id, p.name, t.name team, t.id tid, t.color, t.alt, x.${c} v, g.date FROM player_games x JOIN players p ON p.id=x.player JOIN teams t ON t.id=p.team JOIN games g ON g.id=x.game WHERE t.div=${div} ORDER BY x.${c} DESC LIMIT 5`);
   const j = (k: string) => `json_extract(p.data,'$.pg.${k}')`;

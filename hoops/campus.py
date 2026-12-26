@@ -12,14 +12,16 @@ import datetime as dt
 import re
 import time
 from concurrent.futures import ThreadPoolExecutor
-from urllib.parse import urljoin
+from urllib.parse import urljoin, urlsplit
 
 import requests
 from lxml import html
 
-from .ncaa import STATS, _num, player_key
+from . import sources
+from .ncaa import STATS, _num, connect, player_key
 
 SIDEARM, PRESTO = 30, 10  # each platform's Crawl-delay, in seconds
+LARGEST = 10_000_000  # bytes; the biggest real page is about one million
 SITES = {
     "vanguard": ("https://vanguardlions.com", SIDEARM),
     "johnson-wales-charlotte": ("https://charlotte.jwuathletics.com", SIDEARM),
@@ -127,6 +129,30 @@ def parse_roster(page: str) -> dict:
     return out
 
 
+def same_site(url: str, base: str) -> bool:
+    """A page may only send us to its own site, never to another host or this network."""
+    host = lambda u: (urlsplit(u).hostname or "").removeprefix("www.")
+    return urlsplit(url).scheme == "https" and host(url) == host(base)
+
+
+def read(s: requests.Session, url: str, base: str) -> str:
+    for _ in range(5):
+        if not same_site(url, base):
+            raise ValueError(f"left the site: {url[:100]}")
+        with s.get(url, timeout=60, stream=True, allow_redirects=False) as r:
+            if r.is_redirect:
+                url = urljoin(url, r.headers["Location"])
+                continue
+            r.raise_for_status()
+            body = b""
+            for part in r.iter_content(1 << 16):
+                body += part
+                if len(body) > LARGEST:
+                    raise ValueError(f"page too large: {url[:100]}")
+            return body.decode(r.encoding if "charset" in r.headers.get("Content-Type", "") and r.encoding else "utf-8", "replace")
+    raise ValueError(f"too many redirects: {url[:100]}")
+
+
 def parse_schedule(page: str, base: str) -> dict:
     """box score address -> date."""
     out = {}
@@ -138,7 +164,8 @@ def parse_schedule(page: str, base: str) -> dict:
             day = dt.datetime.strptime(m[1], "%B %d, %Y").date()
         else:
             continue
-        out[urljoin(base, href)] = day
+        if same_site(url := urljoin(base, href), base):
+            out[url] = day
     return out
 
 
@@ -162,15 +189,14 @@ def _school(slug: str, season: int, games: list) -> tuple[str, dict, dict, str |
         if not first:
             time.sleep(delay)
         first = False
-        r = s.get(url, timeout=60); r.raise_for_status()
-        return r.text
+        return read(s, url, base)
 
     found, roster = {}, {}
     try:
         links = parse_schedule(get(f"{root}schedule" + ("" if delay == PRESTO else f"/{year}")), base)
         try:
             roster = parse_roster(get(f"{root}roster" + ("" if delay == PRESTO else f"/{year}")))
-        except requests.RequestException:
+        except (requests.RequestException, ValueError):
             pass  # stats without positions still count
         for contest, date, ours, theirs in games:
             day = dt.date.fromisoformat(date)
@@ -188,7 +214,16 @@ def _school(slug: str, season: int, games: list) -> tuple[str, dict, dict, str |
         return slug, found, roster, str(e)[:160]
 
 
-def refresh(db, season: int, log=print) -> int:
+def refresh(log=print) -> list[str]:
+    db = connect()
+    try:
+        n = fill(db, sources.SEASON, log)
+        return [f"campus_box ({n} games)"] if n else []
+    finally:
+        db.close()
+
+
+def fill(db, season: int, log=print) -> int:
     """Fill in the missing side of each finished game. A game that does not match is retried twice."""
     db.execute(SCHEMA)
     now = dt.datetime.now(dt.timezone.utc)
@@ -205,6 +240,8 @@ def refresh(db, season: int, log=print) -> int:
     n = 0
     with ThreadPoolExecutor(len(todo)) as pool:  # one polite reader per school
         for slug, found, roster, problem in pool.map(lambda s: _school(s, season, todo[s]), todo):
+            if any(found.values()):
+                sources.mark()
             for contest, side in found.items():
                 rows = {}
                 for p in side or []:
